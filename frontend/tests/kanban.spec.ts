@@ -16,6 +16,17 @@ test("adds a card to a column", async ({ page }) => {
   await expect(firstColumn.getByText("Playwright card")).toBeVisible();
 });
 
+test("edits a card", async ({ page }) => {
+  await page.goto("/");
+  const card = page.getByTestId("card-card-1");
+  await card.getByRole("button", { name: "Edit Align roadmap themes" }).click();
+  await card.getByLabel("Edit card title").fill("Updated roadmap");
+  await card.getByLabel("Edit card details").fill("Updated notes");
+  await card.getByRole("button", { name: "Save changes" }).click();
+  await expect(card.getByText("Updated roadmap")).toBeVisible();
+  await expect(card.getByText("Updated notes")).toBeVisible();
+});
+
 test("moves a card between columns", async ({ page }) => {
   await page.goto("/");
   const card = page.getByTestId("card-card-1");

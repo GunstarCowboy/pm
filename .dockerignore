@@ -1,0 +1,11 @@
+.git
+.gitignore
+.env
+.env.*
+**/.venv
+frontend/node_modules
+frontend/.next
+frontend/out
+frontend/test-results
+**/__pycache__
+**/.pytest_cache
