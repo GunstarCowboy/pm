@@ -9,6 +9,12 @@ from fastapi.staticfiles import StaticFiles
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
+from app.ai import (
+    ANTHROPIC_MODEL,
+    ChatRequest,
+    chat_with_board,
+    check_anthropic_connectivity,
+)
 from app.board_api import router as board_router
 from app.database import initialize_database
 
@@ -38,6 +44,21 @@ app.include_router(board_router)
 @app.get("/api/hello")
 def hello():
     return {"message": "Hello from FastAPI"}
+
+
+@app.get("/api/ai/connectivity")
+async def ai_connectivity():
+    answer = await check_anthropic_connectivity()
+    return {
+        "provider": "anthropic",
+        "model": ANTHROPIC_MODEL,
+        "answer": answer,
+    }
+
+
+@app.post("/api/users/{user_id}/board/chat")
+async def ai_chat(user_id: str, request: ChatRequest):
+    return await chat_with_board(user_id, request)
 
 
 app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="frontend")

@@ -1,6 +1,6 @@
 # Snagging List
 
-Historical log of implementation and testing snags encountered through Part 7 of [the project plan](./PLAN.md), updated 2026-12-01. Status distinguishes fixed application defects from tooling limitations and accepted MVP constraints.
+Historical log of implementation and testing snags encountered through Part 9 of [the project plan](./PLAN.md), updated 2026-12-01. Status distinguishes fixed application defects from tooling limitations and accepted MVP constraints.
 
 ## Requirement Clarified
 
@@ -18,6 +18,9 @@ The AI provider requirement was initially ambiguous across project guidance. The
 | Dragging a card briefly showed it in its original location before it appeared at the destination. | The UI waited for the move request to finish before displaying the newly calculated board order. | Apply the local order immediately, replace it with the API's canonical response on success, and restore the previous board with an error on failure. Manual checks confirmed both immediate movement and failure rollback. |
 | The drag-failure browser check's error assertion was ambiguous. | Next.js adds an empty route-announcer element with `role="alert"`, so a role-only locator matched both it and the app's error. | Changed the regression assertion to locate the exact `Failed to fetch` text. The test also waits for its intercepted abort to finish before removing the route, avoiding a route-cleanup race. |
 | Applying the candidate stylesheet literally risked breaking the board layout. | Its fixed-width/float-based layout and external image assets did not fit the responsive app layout and local deployment. | Adapted the visual styling to the existing responsive structure without changing board behavior or adding external asset dependencies. |
+| Direct AI module tests could not find `ANTHROPIC_API_KEY`. | Environment loading previously existed only in `app/main.py`, so importing or invoking `app.ai` directly bypassed `.env` loading. | Added root `.env` loading to `app/ai.py`; direct tests and the FastAPI app now use the same configuration. |
+| Multiple-card AI create and move operations raised SQLite unique-position errors. | Final card positions were written before temporary positions displaced existing rows, so two cards could briefly share the same `(column_id, position)` pair. | Added temporary-position shifts before card insertion and cross-column moves, then restored canonical positions inside the existing transaction. Focused and rollback tests verify the fixed ordering. |
+| Live Anthropic chat returned 400 errors for the generated Structured Output schema. | Pydantic emitted `maxItems` and `minimum`, keywords that this Anthropic API rejected for array and integer fields. | Removed unsupported JSON Schema constraints and preserved limits and non-negative position checks in Pydantic and application validation. The exact live payload then returned valid structured JSON. |
 
 ## Tooling and Verification Limitations
 

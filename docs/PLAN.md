@@ -110,12 +110,12 @@
 
 ## Part 8: Anthropic AI Connectivity
 
-- [ ] Add Anthropic API client configuration.
-- [ ] Use model `claude-sonnet-5-5`.
-- [ ] Read `ANTHROPIC_API_KEY` from `.env`.
-- [ ] Add a backend connectivity check.
-- [ ] Test with a simple `2+2` prompt.
-- [ ] Do not expose API keys or raw credentials in frontend code or responses.
+- [x] Add Anthropic API client configuration.
+- [x] Use model `claude-sonnet-5-5`.
+- [x] Read `ANTHROPIC_API_KEY` from `.env`.
+- [x] Add a backend connectivity check.
+- [x] Test with a simple `2+2` prompt.
+- [x] Do not expose API keys or raw credentials in frontend code or responses.
 
 **Tests:** Mocked client unit tests and a separately enabled live connectivity test.
 
@@ -123,12 +123,12 @@
 
 ## Part 9: Board-Aware Structured AI Responses
 
-- [ ] Send board JSON, the current user question, and conversation history to Anthropic.
-- [ ] Request Structured Outputs containing a user-facing response and an optional complete or targeted board update.
-- [ ] Validate and normalize model output before applying it.
-- [ ] Add create/edit/move/delete operations represented by the structured update.
-- [ ] Append AI and user messages to conversation history.
-- [ ] Reject invalid card or column references.
+- [x] Send board JSON, the current user question, and conversation history to Anthropic.
+- [x] Request Structured Outputs containing a user-facing response and an optional complete or targeted board update.
+- [x] Validate and normalize model output before applying it.
+- [x] Add create/edit/move/delete operations represented by the structured update.
+- [x] Append AI and user messages to conversation history.
+- [x] Reject invalid card or column references.
 
 **Tests:** Unit tests for prompt payload assembly, valid Structured Outputs, malformed output, invalid updates, multiple cards, and conversation-history boundaries.
 

@@ -40,6 +40,45 @@ async def test_hello_api(client):
     assert response.json() == {"message": "Hello from FastAPI"}
 
 
+@pytest.mark.asyncio
+async def test_ai_connectivity_endpoint_reports_missing_key(client, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+    response = await client.get("/api/ai/connectivity")
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "ANTHROPIC_API_KEY is not configured"
+    }
+
+
+@pytest.mark.asyncio
+async def test_ai_chat_endpoint_returns_response_and_board(client, monkeypatch):
+    async def mock_chat(user_id, request):
+        assert user_id == "user-1"
+        assert request.question == "What is on the board?"
+        return {
+            "response": "There are eight cards.",
+            "board": {
+                "id": "board-1",
+                "title": "Project Board",
+                "columns": [],
+                "cards": {},
+            },
+        }
+
+    monkeypatch.setattr("app.main.chat_with_board", mock_chat)
+
+    response = await client.post(
+        "/api/users/user-1/board/chat",
+        json={"question": "What is on the board?"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["response"] == "There are eight cards."
+    assert response.json()["board"]["id"] == "board-1"
+
+
 def test_initializes_and_seeds_database_idempotently(tmp_path):
     database_path = tmp_path / "data" / "kanban.sqlite3"
 
