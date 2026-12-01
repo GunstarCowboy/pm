@@ -49,11 +49,11 @@
 
 ## Part 4: Sign-In Experience
 
-- [ ] Add a sign-in page or modal for `/`.
-- [ ] Accept only `user` / `password` for the MVP.
-- [ ] Prevent board rendering until sign-in succeeds.
-- [ ] Add an explicit sign-out action.
-- [ ] Keep the implementation simple and suitable for replacing with real authentication later.
+- [x] Add a sign-in page or modal for `/`.
+- [x] Accept only `user` / `password` for the MVP.
+- [x] Prevent board rendering until sign-in succeeds.
+- [x] Add an explicit sign-out action.
+- [x] Keep the implementation simple and suitable for replacing with real authentication later.
 
 **Tests:** Valid login succeeds; invalid credentials fail; unauthenticated board access is blocked; logout returns to sign-in; unit and Playwright coverage.
 
@@ -61,10 +61,10 @@
 
 ## Part 5: Database Modeling
 
-- [ ] Identify entities for users, boards, columns, cards, and AI conversations.
-- [ ] Save the proposed JSON/database schema in `docs/`.
-- [ ] Document SQLite, board ownership, fixed-column behavior, and migration approach.
-- [ ] Obtain user sign-off before implementation.
+- [x] Identify entities for users, boards, columns, cards, and AI conversations.
+- [x] Save the proposed JSON/database schema in `docs/`.
+- [x] Document SQLite, board ownership, fixed-column behavior, and migration approach.
+- [x] Obtain user sign-off before implementation.
 
 **Tests:** Schema validation or a reviewed JSON example for a complete board.
 
@@ -72,12 +72,12 @@
 
 ## Part 6: Backend Board APIs
 
-- [ ] Create SQLite initialization and a new database when absent.
-- [ ] Add seed data for the demo board and the MVP user.
-- [ ] Implement board read and update APIs for a given user.
-- [ ] Implement card create, edit, delete, and move operations.
-- [ ] Implement column rename operations.
-- [ ] Keep fixed-column membership enforced.
+- [x] Create SQLite initialization and a new database when absent.
+- [x] Add seed data for the demo board and the MVP user.
+- [x] Implement board read and update APIs for a given user.
+- [x] Implement card create, edit, delete, and move operations.
+- [x] Implement column rename operations.
+- [x] Keep fixed-column membership enforced.
 
 **Tests:** FastAPI unit/integration tests for database creation, CRUD operations, move/reorder behavior, ownership, not-found cases, and invalid updates.
 
@@ -85,11 +85,11 @@
 
 ## Part 7: Frontend and Backend Integration
 
-- [ ] Replace frontend in-memory initial data and mutations with API calls.
-- [ ] Add loading and error states appropriate to the existing UI.
-- [ ] Refresh board state after successful mutations.
-- [ ] Preserve drag-and-drop ordering and column rename behavior.
-- [ ] Add API integration tests and update E2E tests.
+- [x] Replace frontend in-memory initial data and mutations with API calls.
+- [x] Add loading and error states appropriate to the existing UI.
+- [x] Refresh board state after successful mutations.
+- [x] Preserve drag-and-drop ordering and column rename behavior.
+- [x] Add API integration tests and update E2E tests.
 
 **Tests:** Component integration tests with mocked API responses; FastAPI-to-frontend E2E workflows for login, card CRUD, rename, and move.
 

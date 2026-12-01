@@ -1,15 +1,18 @@
 @import "tailwindcss";
 
 :root {
-  --accent-yellow: #ecad0a;
-  --primary-blue: #209dd7;
-  --secondary-purple: #753991;
-  --navy-dark: #032147;
-  --gray-text: #888888;
-  --surface: #f7f8fb;
-  --surface-strong: #ffffff;
-  --stroke: rgba(3, 33, 71, 0.08);
-  --shadow: 0 18px 40px rgba(3, 33, 71, 0.12);
+  --accent-yellow: #9c9b73;
+  --primary-blue: #9685ba;
+  --secondary-purple: #806b94;
+  --navy-dark: #4b4d43;
+  --gray-text: #77786e;
+  --surface: #f7f5ee;
+  --surface-strong: #fffdf8;
+  --column-surface: rgba(236, 234, 223, 0.78);
+  --stroke: rgba(85, 87, 83, 0.16);
+  --shadow: 0 16px 38px rgba(76, 77, 65, 0.09);
+  --font-body: Georgia, "Times New Roman", serif;
+  --font-display: Georgia, "Times New Roman", serif;
 }
 
 @theme inline {
@@ -23,12 +26,32 @@
 }
 
 body {
-  background: var(--surface);
+  background:
+    radial-gradient(ellipse at 92% 6%, rgba(183, 165, 223, 0.16), transparent 34%),
+    radial-gradient(ellipse at 5% 88%, rgba(156, 155, 115, 0.13), transparent 38%),
+    var(--surface);
+  background-attachment: fixed;
   color: var(--navy-dark);
-  font-family: var(--font-body), "Segoe UI", sans-serif;
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.65;
   margin: 0;
 }
 
 .font-display {
-  font-family: var(--font-display), "Segoe UI", sans-serif;
+  font-family: var(--font-display);
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+::selection {
+  background: rgba(150, 133, 186, 0.24);
 }

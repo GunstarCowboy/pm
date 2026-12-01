@@ -1,0 +1,359 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pm.local/schemas/database-snapshot-v1.json",
+  "title": "Project Management SQLite Snapshot",
+  "description": "JSON export shape for the proposed normalized SQLite schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "users",
+    "boards",
+    "columns",
+    "cards",
+    "conversations",
+    "messages"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "users": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/user"
+      }
+    },
+    "boards": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/board"
+      }
+    },
+    "columns": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/column"
+      }
+    },
+    "cards": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/card"
+      }
+    },
+    "conversations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/conversation"
+      }
+    },
+    "messages": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/message"
+      }
+    }
+  },
+  "$defs": {
+    "user": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "username", "created_at"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "board": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "user_id", "title", "created_at", "updated_at"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "user_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "column": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "board_id", "position", "title"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "board_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "card": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "column_id",
+        "position",
+        "title",
+        "details",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "column_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "details": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "conversation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "board_id", "created_at", "updated_at"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "board_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "message": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "conversation_id",
+        "position",
+        "role",
+        "content",
+        "created_at"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "conversation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "role": {
+          "enum": ["user", "assistant"]
+        },
+        "content": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "schema_version": 1,
+      "users": [
+        {
+          "id": "user-1",
+          "username": "user",
+          "created_at": "2026-12-01T00:00:00Z"
+        }
+      ],
+      "boards": [
+        {
+          "id": "board-1",
+          "user_id": "user-1",
+          "title": "Project Board",
+          "created_at": "2026-12-01T00:00:00Z",
+          "updated_at": "2026-12-01T00:00:00Z"
+        }
+      ],
+      "columns": [
+        {
+          "id": "col-backlog",
+          "board_id": "board-1",
+          "position": 0,
+          "title": "Backlog"
+        },
+        {
+          "id": "col-discovery",
+          "board_id": "board-1",
+          "position": 1,
+          "title": "Discovery"
+        },
+        {
+          "id": "col-progress",
+          "board_id": "board-1",
+          "position": 2,
+          "title": "In Progress"
+        },
+        {
+          "id": "col-review",
+          "board_id": "board-1",
+          "position": 3,
+          "title": "Review"
+        },
+        {
+          "id": "col-done",
+          "board_id": "board-1",
+          "position": 4,
+          "title": "Done"
+        }
+      ],
+      "cards": [
+        {
+          "id": "card-1",
+          "column_id": "col-backlog",
+          "position": 0,
+          "title": "Align roadmap themes",
+          "details": "Draft quarterly themes with impact statements and metrics.",
+          "created_at": "2026-12-01T00:00:00Z",
+          "updated_at": "2026-12-01T00:00:00Z"
+        },
+        {
+          "id": "card-2",
+          "column_id": "col-backlog",
+          "position": 1,
+          "title": "Gather customer signals",
+          "details": "Review support tags, sales notes, and churn feedback.",
+          "created_at": "2026-12-01T00:00:00Z",
+          "updated_at": "2026-12-01T00:00:00Z"
+        },
+        {
+          "id": "card-3",
+          "column_id": "col-discovery",
+          "position": 0,
+          "title": "Prototype analytics view",
+          "details": "Sketch initial dashboard layout and key drill-downs.",
+          "created_at": "2026-12-01T00:00:00Z",
+          "updated_at": "2026-12-01T00:00:00Z"
+        },
+        {
+          "id": "card-4",
+          "column_id": "col-progress",
+          "position": 0,
+          "title": "Refine status language",
+          "details": "Standardize column labels and tone across the board.",
+          "created_at": "2026-12-01T00:00:00Z",
+          "updated_at": "2026-12-01T00:00:00Z"
+        },
+        {
+          "id": "card-5",
+          "column_id": "col-progress",
+          "position": 1,
+          "title": "Design card layout",
+          "details": "Add hierarchy and spacing for scanning dense lists.",
+          "created_at": "2026-12-01T00:00:00Z",
+          "updated_at": "2026-12-01T00:00:00Z"
+        },
+        {
+          "id": "card-6",
+          "column_id": "col-review",
+          "position": 0,
+          "title": "QA micro-interactions",
+          "details": "Verify hover, focus, and loading states.",
+          "created_at": "2026-12-01T00:00:00Z",
+          "updated_at": "2026-12-01T00:00:00Z"
+        },
+        {
+          "id": "card-7",
+          "column_id": "col-done",
+          "position": 0,
+          "title": "Ship marketing page",
+          "details": "Final copy approved and asset pack delivered.",
+          "created_at": "2026-12-01T00:00:00Z",
+          "updated_at": "2026-12-01T00:00:00Z"
+        },
+        {
+          "id": "card-8",
+          "column_id": "col-done",
+          "position": 1,
+          "title": "Close onboarding sprint",
+          "details": "Document release notes and share internally.",
+          "created_at": "2026-12-01T00:00:00Z",
+          "updated_at": "2026-12-01T00:00:00Z"
+        }
+      ],
+      "conversations": [],
+      "messages": []
+    }
+  ]
+}

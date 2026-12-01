@@ -6,24 +6,35 @@ import type { Card } from "@/lib/kanban";
 
 type KanbanCardProps = {
   card: Card;
-  onEdit: (cardId: string, title: string, details: string) => void;
-  onDelete: (cardId: string) => void;
+  onEdit: (
+    cardId: string,
+    title: string,
+    details: string
+  ) => Promise<boolean>;
+  onDelete: (cardId: string) => Promise<boolean>;
+  isBusy: boolean;
 };
 
-export const KanbanCard = ({ card, onEdit, onDelete }: KanbanCardProps) => {
+export const KanbanCard = ({
+  card,
+  onEdit,
+  onDelete,
+  isBusy,
+}: KanbanCardProps) => {
   const [isEditing, setIsEditing] = useState(false);
   const [title, setTitle] = useState(card.title);
   const [details, setDetails] = useState(card.details);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: card.id });
+    useSortable({ id: card.id, disabled: isBusy });
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!title.trim()) {
       return;
     }
-    onEdit(card.id, title.trim(), details.trim());
-    setIsEditing(false);
+    if (await onEdit(card.id, title.trim(), details.trim())) {
+      setIsEditing(false);
+    }
   };
 
   const style = {
@@ -36,7 +47,7 @@ export const KanbanCard = ({ card, onEdit, onDelete }: KanbanCardProps) => {
       ref={setNodeRef}
       style={style}
       className={clsx(
-        "rounded-2xl border border-transparent bg-white px-4 py-4 shadow-[0_12px_24px_rgba(3,33,71,0.08)]",
+        "rounded-[1.1rem] border border-[var(--stroke)] bg-[var(--surface-strong)] px-4 py-4 shadow-[0_10px_22px_rgba(76,77,65,0.08)]",
         "transition-all duration-150",
         isDragging && "opacity-60 shadow-[0_18px_32px_rgba(3,33,71,0.16)]"
       )}
@@ -48,27 +59,31 @@ export const KanbanCard = ({ card, onEdit, onDelete }: KanbanCardProps) => {
         <form onSubmit={handleSubmit} className="space-y-3">
           <input
             aria-label="Edit card title"
+            disabled={isBusy}
             value={title}
             onChange={(event) => setTitle(event.target.value)}
-            className="w-full rounded-xl border border-[var(--stroke)] bg-white px-3 py-2 text-sm font-medium text-[var(--navy-dark)]"
+            className="w-full rounded-xl border border-[var(--stroke)] bg-[var(--surface)] px-3 py-2 text-sm font-medium text-[var(--navy-dark)] outline-none focus:border-[var(--primary-blue)]"
             required
           />
           <textarea
             aria-label="Edit card details"
+            disabled={isBusy}
             value={details}
             onChange={(event) => setDetails(event.target.value)}
             rows={3}
-            className="w-full resize-none rounded-xl border border-[var(--stroke)] bg-white px-3 py-2 text-sm text-[var(--gray-text)]"
+            className="w-full resize-none rounded-xl border border-[var(--stroke)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--gray-text)] outline-none focus:border-[var(--primary-blue)]"
           />
           <div className="flex items-center gap-2">
             <button
               type="submit"
+              disabled={isBusy}
               className="rounded-full bg-[var(--secondary-purple)] px-3 py-2 text-xs font-semibold text-white"
             >
               Save changes
             </button>
             <button
               type="button"
+              disabled={isBusy}
               onClick={() => {
                 setTitle(card.title);
                 setDetails(card.details);
@@ -93,19 +108,47 @@ export const KanbanCard = ({ card, onEdit, onDelete }: KanbanCardProps) => {
           <div className="flex flex-col items-end gap-1">
             <button
               type="button"
+              disabled={isBusy}
               onClick={() => setIsEditing(true)}
-              className="rounded-full border border-transparent px-2 py-1 text-xs font-semibold text-[var(--primary-blue)] transition hover:border-[var(--stroke)]"
+              className="flex h-7 w-7 items-center justify-center rounded-full border border-transparent text-[var(--primary-blue)] transition hover:border-[var(--stroke)] hover:bg-[var(--surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary-blue)]"
               aria-label={`Edit ${card.title}`}
+              title="Edit card"
             >
-              Edit
+              <svg
+                aria-hidden="true"
+                focusable="false"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-4 w-4"
+              >
+                <path d="m15 5 4 4M4 20l4-.8L20 7.2 16.8 4 4.8 16 4 20Z" />
+              </svg>
             </button>
             <button
               type="button"
-              onClick={() => onDelete(card.id)}
-              className="rounded-full border border-transparent px-2 py-1 text-xs font-semibold text-[var(--gray-text)] transition hover:border-[var(--stroke)] hover:text-[var(--navy-dark)]"
+              disabled={isBusy}
+              onClick={() => void onDelete(card.id)}
+              className="flex h-7 w-7 items-center justify-center rounded-full border border-transparent text-[var(--gray-text)] transition hover:border-[var(--stroke)] hover:bg-[var(--surface)] hover:text-[var(--navy-dark)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary-blue)]"
               aria-label={`Delete ${card.title}`}
+              title="Remove card"
             >
-              Remove
+              <svg
+                aria-hidden="true"
+                focusable="false"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-4 w-4"
+              >
+                <path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" />
+              </svg>
             </button>
           </div>
         </div>

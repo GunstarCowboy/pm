@@ -25,7 +25,10 @@
 ## Current Behavior
 
 - The demo starts with five fixed columns and eight cards.
-- Board state is in React memory and resets on reload.
+- The root page gates the board behind a client-side demo sign-in (`user` / `password`).
+- Signing out returns to the sign-in form; demo authentication is held in memory only.
+- Board state loads from and saves to the FastAPI board API.
+- Refreshing or signing out and back in reloads the board from SQLite.
 - Columns can be renamed through inline inputs.
 - Cards can be created, edited, deleted, reordered within a column, or moved between columns.
 - Drag-and-drop uses pointer sensors and dnd-kit.
@@ -43,6 +46,7 @@
 
 - Preserve the existing palette and visual design unless the implementation plan specifies otherwise.
 - Next.js is configured for static export; the Docker image serves `out/` through FastAPI.
+- Local frontend development uses `NEXT_PUBLIC_API_BASE_URL` to reach FastAPI; the static Docker build uses same-origin API paths.
 - Keep the one-board MVP simple.
 - Use existing dnd-kit patterns for drag and drop.
 - Prefer existing components and `src/lib/kanban.ts` helpers before adding abstractions.
