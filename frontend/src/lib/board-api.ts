@@ -82,3 +82,14 @@ export const moveBoardCard = (
       body: JSON.stringify({ column_id: columnId, position }),
     }
   );
+
+export type ChatResponse = {
+  response: string;
+  board: BoardData;
+};
+
+export const chatWithBoard = (question: string) =>
+  requestJson<ChatResponse>("/chat", {
+    method: "POST",
+    body: JSON.stringify({ question }),
+  });

@@ -12,6 +12,7 @@ vi.mock("@/lib/board-api", () => ({
   updateCard: vi.fn(),
   deleteCard: vi.fn(),
   moveBoardCard: vi.fn(),
+  chatWithBoard: vi.fn(),
 }));
 
 const cloneInitialBoard = (): BoardData => ({
@@ -77,6 +78,43 @@ describe("KanbanBoard", () => {
     expect(await screen.findByDisplayValue("Persisted queue")).toBeInTheDocument();
     expect(screen.queryByDisplayValue("Backlog")).not.toBeInTheDocument();
     expect(boardApi.getBoard).toHaveBeenCalledOnce();
+  });
+
+  it("places chat below the header and refreshes columns after an AI update", async () => {
+    const user = userEvent.setup();
+    const updatedBoard = cloneInitialBoard();
+    updatedBoard.cards["card-ai"] = {
+      id: "card-ai",
+      title: "AI-created card",
+      details: "Added through chat",
+    };
+    updatedBoard.columns[0].cardIds.push("card-ai");
+    vi.mocked(boardApi.chatWithBoard).mockResolvedValueOnce({
+      response: "I added the card.",
+      board: updatedBoard,
+    });
+
+    render(<KanbanBoard onSignOut={vi.fn()} />);
+
+    const column = await screen.findByTestId("column-col-backlog");
+    expect(screen.queryByText("Focus")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+    const [header] = screen.getAllByRole("banner");
+    const chat = screen.getByRole("complementary", { name: "AI board chat" });
+    expect(
+      header.compareDocumentPosition(chat) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      chat.compareDocumentPosition(column) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    await user.type(
+      within(chat).getByLabelText("Ask the board assistant"),
+      "Add a card"
+    );
+    await user.click(within(chat).getByRole("button", { name: "Send" }));
+
+    expect(await screen.findByText("AI-created card")).toBeInTheDocument();
+    expect(await within(chat).findByText("I added the card.")).toBeInTheDocument();
   });
 
   it("saves a column rename through the API", async () => {

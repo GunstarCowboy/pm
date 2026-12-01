@@ -13,6 +13,7 @@ import {
 } from "@dnd-kit/core";
 import { KanbanColumn } from "@/components/KanbanColumn";
 import { KanbanCardPreview } from "@/components/KanbanCardPreview";
+import { BoardChat } from "@/components/BoardChat";
 import {
   createCard,
   deleteCard,
@@ -247,7 +248,7 @@ export const KanbanBoard = ({ onSignOut }: KanbanBoardProps) => {
       )}
       <header className="flex flex-col gap-6 border-b border-[var(--stroke)] pb-7 md:gap-8 md:pb-9">
         <div className="flex flex-wrap items-start justify-between gap-6">
-          <div>
+          <div className="max-w-3xl">
             <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[var(--gray-text)]">
               Single Board Kanban
             </p>
@@ -259,26 +260,16 @@ export const KanbanBoard = ({ onSignOut }: KanbanBoardProps) => {
               and capture quick notes without getting buried in settings.
             </p>
           </div>
-          <div className="flex flex-wrap items-start gap-3">
-            <div className="rounded-2xl border border-[var(--stroke)] bg-[var(--surface-strong)] px-5 py-4 shadow-[var(--shadow)]">
-              <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--gray-text)]">
-                Focus
-              </p>
-              <p className="mt-1 text-lg font-semibold text-[var(--primary-blue)]">
-                One board. Five columns. Zero clutter.
-              </p>
-            </div>
-            {onSignOut && (
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={onSignOut}
-                className="rounded-full border border-[var(--stroke)] bg-[var(--surface-strong)] px-4 py-2 text-sm font-semibold text-[var(--gray-text)] transition hover:border-[var(--primary-blue)] hover:text-[var(--navy-dark)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary-blue)] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Sign out
-              </button>
-            )}
-          </div>
+          {onSignOut && (
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={onSignOut}
+              className="rounded-full border border-[var(--stroke)] bg-[var(--surface-strong)] px-4 py-2 text-sm font-semibold text-[var(--gray-text)] transition hover:border-[var(--primary-blue)] hover:text-[var(--navy-dark)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary-blue)] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Sign out
+            </button>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {board.columns.map((column, index) => (
@@ -295,13 +286,15 @@ export const KanbanBoard = ({ onSignOut }: KanbanBoardProps) => {
         </div>
       </header>
 
+      <BoardChat onBoardUpdate={setBoard} />
+
       <DndContext
         sensors={sensors}
         collisionDetection={closestCorners}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
       >
-        <section className="grid grid-cols-1 gap-5 overflow-x-auto pb-3 sm:grid-cols-2 lg:grid-cols-[repeat(5,minmax(240px,1fr))]">
+        <section className="grid grid-cols-1 gap-5 overflow-x-auto pb-3 sm:grid-cols-2 lg:grid-cols-5">
           {board.columns.map((column) => (
             <KanbanColumn
               key={column.id}

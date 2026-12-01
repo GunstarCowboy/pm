@@ -1,4 +1,5 @@
 import {
+  chatWithBoard,
   createCard,
   deleteCard,
   getBoard,
@@ -95,5 +96,27 @@ describe("board API client", () => {
     await expect(
       createCard("col-backlog", "New card", "")
     ).rejects.toThrow("Board API request failed (503)");
+  });
+
+  it("submits a chat question and returns the assistant response and board", async () => {
+    const board = {
+      columns: [{ id: "col-backlog", title: "Queue", cardIds: [] }],
+      cards: {},
+    };
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ response: "The board is unchanged.", board })
+    );
+
+    await expect(chatWithBoard("Summarize the board")).resolves.toEqual({
+      response: "The board is unchanged.",
+      board,
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/users/user-1/board/chat",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ question: "Summarize the board" }),
+      })
+    );
   });
 });

@@ -1,10 +1,10 @@
 # Snagging List
 
-Historical log of implementation and testing snags encountered through Part 9 of [the project plan](./PLAN.md), updated 2026-12-01. Status distinguishes fixed application defects from tooling limitations and accepted MVP constraints.
+Historical log of implementation and testing snags encountered through Part 10 of [the project plan](./PLAN.md), updated 2026-12-01. Status distinguishes fixed application defects from tooling limitations and accepted MVP constraints.
 
 ## Requirement Clarified
 
-The AI provider requirement was initially ambiguous across project guidance. The user clarified that implementation should follow the repository documentation and use Anthropic with model identifier `claude-sonnet-5-5`. AI integration remains planned work in Parts 8–10.
+The AI provider requirement was initially ambiguous across project guidance. The user clarified that implementation should follow the repository documentation and use Anthropic with model identifier `claude-sonnet-5-5`; that integration was completed in Parts 8–10.
 
 ## Resolved
 
@@ -21,6 +21,7 @@ The AI provider requirement was initially ambiguous across project guidance. The
 | Direct AI module tests could not find `ANTHROPIC_API_KEY`. | Environment loading previously existed only in `app/main.py`, so importing or invoking `app.ai` directly bypassed `.env` loading. | Added root `.env` loading to `app/ai.py`; direct tests and the FastAPI app now use the same configuration. |
 | Multiple-card AI create and move operations raised SQLite unique-position errors. | Final card positions were written before temporary positions displaced existing rows, so two cards could briefly share the same `(column_id, position)` pair. | Added temporary-position shifts before card insertion and cross-column moves, then restored canonical positions inside the existing transaction. Focused and rollback tests verify the fixed ordering. |
 | Live Anthropic chat returned 400 errors for the generated Structured Output schema. | Pydantic emitted `maxItems` and `minimum`, keywords that this Anthropic API rejected for array and integer fields. | Removed unsupported JSON Schema constraints and preserved limits and non-negative position checks in Pydantic and application validation. The exact live payload then returned valid structured JSON. |
+| The chat panel made the board columns too narrow and initially occupied too much vertical space. | Placing chat beside the board reserved a fixed sidebar width; moving it into the header made the header unnecessarily tall for the desired chat layout. | Put chat full-width directly below the complete header, with a compact 300px panel and two-line input; kept sign-out beside the title. Focused tests and the production build passed. |
 
 ## Tooling and Verification Limitations
 
@@ -29,6 +30,15 @@ The AI provider requirement was initially ambiguous across project guidance. The
 | Automated Playwright browser tests could not be run on this host. | The installed Playwright setup could not launch a compatible browser on Ubuntu 26.04; the required Chromium binary is unavailable. | Used the integrated browser for manual interaction checks. The E2E tests are present and discoverable, but a full automated browser run remains unverified until Chromium is available. |
 | Frontend commands emit a Node `module.register()` deprecation warning. | The warning comes from the Node 26/Next.js tooling path, not application code; builds and tests still pass. | No application workaround was warranted. Revisit when the upstream tooling replaces the deprecated API. |
 | One request immediately after replacing a test container returned an empty response. | Container logs showed normal startup and Uvicorn became responsive shortly afterward; subsequent API and persistence checks passed. The one-off observation did not establish a persistent application defect. | Wait for the service to become responsive before making test requests. A readiness check is preferable to assuming the container is ready immediately. |
+
+## Lessons for Future Development
+
+- Keep the board as the primary, full-width surface; don't reserve a sidebar for supporting chat unless that tradeoff is intended.
+- For compact chat panels, bound the panel height and make the conversation area scroll instead of letting chat content expand the page.
+
+## Useful Details to Provide Up Front
+
+For layout requests, specify where the element belongs relative to the header and main content, whether it should be full-width or sidebar-width, its approximate height/line count, and how it should adapt on smaller screens. Also mention where adjacent controls such as sign-out should live.
 
 ## Known MVP Constraint
 

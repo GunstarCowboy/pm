@@ -136,12 +136,12 @@
 
 ## Part 10: AI Chat Sidebar
 
-- [ ] Add a sidebar chat widget aligned with the existing visual palette.
-- [ ] Display user and assistant messages.
-- [ ] Submit questions to the backend with the active conversation.
-- [ ] Apply Structured Output board updates through existing backend APIs or one validated board-update API.
-- [ ] Refresh the board automatically after an AI update.
-- [ ] Add loading, empty, and error states.
+- [x] Add a sidebar chat widget aligned with the existing visual palette.
+- [x] Display user and assistant messages.
+- [x] Submit questions to the backend with the active conversation.
+- [x] Apply Structured Output board updates through existing backend APIs or one validated board-update API.
+- [x] Refresh the board automatically after an AI update.
+- [x] Add loading, empty, and error states.
 
 **Tests:** Component tests for chat rendering and submission; mocked structured-update tests; E2E tests for chat response and automatic board refresh.
 
