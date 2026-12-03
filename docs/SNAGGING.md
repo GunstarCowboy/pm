@@ -1,6 +1,6 @@
 # Snagging List
 
-Historical log of implementation and testing snags encountered through Part 10 of [the project plan](./PLAN.md), updated 2026-12-01. Status distinguishes fixed application defects from tooling limitations and accepted MVP constraints.
+Historical log of implementation and testing snags encountered through Part 10 of [the project plan](./PLAN.md), updated 2026-12-03. Status distinguishes fixed application defects from tooling limitations and accepted MVP constraints.
 
 ## Requirement Clarified
 
@@ -27,7 +27,7 @@ The AI provider requirement was initially ambiguous across project guidance. The
 
 | Issue | Root cause / evidence | Mitigation or current status |
 |---|---|---|
-| Automated Playwright browser tests could not be run on this host. | The installed Playwright setup could not launch a compatible browser on Ubuntu 26.04; the required Chromium binary is unavailable. | Used the integrated browser for manual interaction checks. The E2E tests are present and discoverable, but a full automated browser run remains unverified until Chromium is available. |
+| Automated Playwright browser tests could not be run on this host. | Playwright 1.58 needs browser revision 1208 (`chromium_headless_shell-1208`), but `~/.cache/ms-playwright` only has revision 1255, presumably from a newer Playwright install. `npx playwright install chromium` fails with "Playwright does not support chromium on ubuntu26.04-x64". Chromium itself works on this host: the cached revision 1255 headless shell runs and has no missing libraries. | Used the integrated browser for manual interaction checks. To run the E2E tests, either install revision 1208 with `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64 npx playwright install chromium` (the download was very slow and was cancelled on 2026-12-03), or upgrade `@playwright/test` to a release that supports Ubuntu 26.04. The full automated browser run is still unverified. |
 | Frontend commands emit a Node `module.register()` deprecation warning. | The warning comes from the Node 26/Next.js tooling path, not application code; builds and tests still pass. | No application workaround was warranted. Revisit when the upstream tooling replaces the deprecated API. |
 | One request immediately after replacing a test container returned an empty response. | Container logs showed normal startup and Uvicorn became responsive shortly afterward; subsequent API and persistence checks passed. The one-off observation did not establish a persistent application defect. | Wait for the service to become responsive before making test requests. A readiness check is preferable to assuming the container is ready immediately. |
 
