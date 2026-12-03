@@ -9,6 +9,15 @@ from dotenv import load_dotenv
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.board_api import (
+    edit_card,
+    get_user_board,
+    insert_card,
+    load_board,
+    relocate_card,
+    remove_card,
+    touch_board,
+)
 from app.database import connect_database, transaction, utc_now
 
 
@@ -112,54 +121,25 @@ class ChatRequest(StructuredModel):
 
 AI_OUTPUT_SCHEMA = AIResponse.model_json_schema()
 
-
-def get_board(connection, user_id: str) -> dict:
-    board = connection.execute(
-        "SELECT id, title FROM boards WHERE user_id = ?", (user_id,)
-    ).fetchone()
-    if board is None:
-        raise HTTPException(status_code=404, detail="Board not found.")
-    columns = connection.execute(
-        "SELECT id, title FROM columns WHERE board_id = ? ORDER BY position",
-        (board["id"],),
-    ).fetchall()
-    cards = connection.execute(
-        """
-        SELECT cards.id, cards.column_id, cards.position, cards.title, cards.details
-        FROM cards
-        JOIN columns ON columns.id = cards.column_id
-        WHERE columns.board_id = ?
-        ORDER BY columns.position, cards.position
-        """,
-        (board["id"],),
-    ).fetchall()
-    ids_by_column = {column["id"]: [] for column in columns}
-    card_map = {}
-    for card in cards:
-        ids_by_column[card["column_id"]].append(card["id"])
-        card_map[card["id"]] = {
-            "id": card["id"],
-            "title": card["title"],
-            "details": card["details"],
-        }
-    return {
-        "id": board["id"],
-        "title": board["title"],
-        "columns": [
-            {"id": column["id"], "title": column["title"], "cardIds": ids_by_column[column["id"]]}
-            for column in columns
-        ],
-        "cards": card_map,
-    }
+SYSTEM_PROMPT = (
+    "You manage a Kanban board. Return only JSON matching the requested schema. "
+    "Use only the board's current column and card IDs. Do not invent references. "
+    "For ordinary questions, return board_update as null."
+)
 
 
-def get_conversation(connection, board_id: str) -> str:
+def find_conversation(connection, board_id: str) -> str | None:
     conversation = connection.execute(
         "SELECT id FROM conversations WHERE board_id = ? ORDER BY created_at LIMIT 1",
         (board_id,),
     ).fetchone()
-    if conversation:
-        return conversation["id"]
+    return conversation["id"] if conversation else None
+
+
+def get_conversation(connection, board_id: str) -> str:
+    conversation_id = find_conversation(connection, board_id)
+    if conversation_id:
+        return conversation_id
     conversation_id = f"conversation-{uuid4().hex}"
     now = utc_now()
     connection.execute(
@@ -169,22 +149,17 @@ def get_conversation(connection, board_id: str) -> str:
     return conversation_id
 
 
-def get_existing_conversation(connection, board_id: str) -> str | None:
-    conversation = connection.execute(
-        "SELECT id FROM conversations WHERE board_id = ? ORDER BY created_at LIMIT 1",
-        (board_id,),
-    ).fetchone()
-    return conversation["id"] if conversation else None
-
-
-def get_history(connection, conversation_id: str) -> list[dict[str, str]]:
+def get_history(
+    connection, conversation_id: str, limit: int = 20
+) -> list[dict[str, str]]:
+    """Return the latest messages, oldest first. A negative limit returns all."""
     rows = connection.execute(
         """
         SELECT role, content FROM messages
         WHERE conversation_id = ?
-        ORDER BY position DESC LIMIT 20
+        ORDER BY position DESC LIMIT ?
         """,
-        (conversation_id,),
+        (conversation_id, limit),
     ).fetchall()
     return [{"role": row["role"], "content": row["content"]} for row in reversed(rows)]
 
@@ -232,28 +207,6 @@ def parse_ai_response(message) -> AIResponse:
         ) from None
 
 
-def reindex_cards(connection, column_id: str) -> None:
-    card_ids = [
-        row["id"]
-        for row in connection.execute(
-            "SELECT id FROM cards WHERE column_id = ? ORDER BY position",
-            (column_id,),
-        ).fetchall()
-    ]
-    now = utc_now()
-    temporary = len(card_ids) + 100
-    for index, card_id in enumerate(card_ids):
-        connection.execute(
-            "UPDATE cards SET position = ?, updated_at = ? WHERE id = ?",
-            (temporary + index, now, card_id),
-        )
-    for index, card_id in enumerate(card_ids):
-        connection.execute(
-            "UPDATE cards SET position = ? WHERE id = ?",
-            (index, card_id),
-        )
-
-
 def validate_card(connection, board_id: str, card_id: str) -> dict:
     card = connection.execute(
         """
@@ -285,143 +238,45 @@ def apply_board_update(connection, board_id: str, update: BoardUpdate) -> None:
             detail="Board update exceeds the 20-operation limit.",
         )
     for operation in update.operations:
-        if isinstance(operation, CreateCardAction):
-            validate_column(connection, board_id, operation.column_id)
-            card_ids = [
-                row["id"]
-                for row in connection.execute(
-                    "SELECT id FROM cards WHERE column_id = ? ORDER BY position",
-                    (operation.column_id,),
-                ).fetchall()
-            ]
-            position = len(card_ids) if operation.position is None else operation.position
-            if position > len(card_ids):
-                raise HTTPException(status_code=422, detail="Invalid card position.")
-            new_card_id = f"card-{uuid4().hex}"
-            now = utc_now()
-            for index, card_id in enumerate(card_ids):
-                connection.execute(
-                    "UPDATE cards SET position = ?, updated_at = ? WHERE id = ?",
-                    (len(card_ids) + 100 + index, now, card_id),
-                )
-            connection.execute(
-                """
-                INSERT INTO cards (
-                    id, column_id, position, title, details, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    new_card_id,
+        match operation:
+            case CreateCardAction():
+                validate_column(connection, board_id, operation.column_id)
+                insert_card(
+                    connection,
                     operation.column_id,
-                    position,
-                    operation.title.strip(),
-                    operation.details.strip() or "No details yet.",
-                    now,
-                    now,
-                ),
-            )
-            final_ids = card_ids.copy()
-            final_ids.insert(position, new_card_id)
-            for index, card_id in enumerate(final_ids):
-                connection.execute(
-                    "UPDATE cards SET position = ?, updated_at = ? WHERE id = ?",
-                    (index, now, card_id),
+                    operation.title,
+                    operation.details,
+                    operation.position,
                 )
-
-        elif isinstance(operation, EditCardAction):
-            validate_card(connection, board_id, operation.card_id)
-            existing = connection.execute(
-                "SELECT title, details FROM cards WHERE id = ?",
-                (operation.card_id,),
-            ).fetchone()
-            title = operation.title.strip() if operation.title is not None else existing["title"]
-            details = operation.details.strip() if operation.details is not None else existing["details"]
-            connection.execute(
-                "UPDATE cards SET title = ?, details = ?, updated_at = ? WHERE id = ?",
-                (title, details, utc_now(), operation.card_id),
-            )
-
-        elif isinstance(operation, MoveCardAction):
-            card = validate_card(connection, board_id, operation.card_id)
-            validate_column(connection, board_id, operation.column_id)
-            source_ids = [
-                row["id"] for row in connection.execute(
-                    "SELECT id FROM cards WHERE column_id = ? ORDER BY position",
-                    (card["column_id"],),
-                ).fetchall()
-            ]
-            source_ids.remove(operation.card_id)
-            destination_ids = (
-                source_ids
-                if card["column_id"] == operation.column_id
-                else [
-                    row["id"] for row in connection.execute(
-                        "SELECT id FROM cards WHERE column_id = ? ORDER BY position",
-                        (operation.column_id,),
-                    ).fetchall()
-                ]
-            )
-            position = len(destination_ids) if operation.position is None else operation.position
-            if position > len(destination_ids):
-                raise HTTPException(status_code=422, detail="Invalid card position.")
-            destination_ids.insert(position, operation.card_id)
-            now = utc_now()
-            if card["column_id"] != operation.column_id:
-                temporary = len(source_ids) + len(destination_ids) + 100
-                for index, card_id in enumerate(source_ids):
-                    connection.execute(
-                        "UPDATE cards SET position = ?, updated_at = ? WHERE id = ?",
-                        (temporary + index, now, card_id),
-                    )
-                for index, card_id in enumerate(destination_ids):
-                    if card_id != operation.card_id:
-                        connection.execute(
-                            "UPDATE cards SET position = ?, updated_at = ? WHERE id = ?",
-                            (temporary + len(source_ids) + index, now, card_id),
-                        )
-                connection.execute(
-                    "UPDATE cards SET column_id = ?, position = ?, updated_at = ? WHERE id = ?",
-                    (operation.column_id, temporary + len(source_ids) + len(destination_ids), now, operation.card_id),
+            case EditCardAction():
+                validate_card(connection, board_id, operation.card_id)
+                edit_card(
+                    connection, operation.card_id, operation.title, operation.details
                 )
-                for index, card_id in enumerate(destination_ids):
-                    if card_id == operation.card_id:
-                        connection.execute(
-                            "UPDATE cards SET column_id = ?, position = ?, updated_at = ? WHERE id = ?",
-                            (operation.column_id, index, now, card_id),
-                        )
-                    else:
-                        connection.execute(
-                            "UPDATE cards SET position = ?, updated_at = ? WHERE id = ?",
-                            (index, now, card_id),
-                        )
-                for index, card_id in enumerate(source_ids):
-                    connection.execute(
-                        "UPDATE cards SET position = ?, updated_at = ? WHERE id = ?",
-                        (index, now, card_id),
-                    )
-            else:
-                now = utc_now()
-                temporary = len(destination_ids) + 100
-                for index, card_id in enumerate(destination_ids):
-                    connection.execute(
-                        "UPDATE cards SET position = ?, updated_at = ? WHERE id = ?",
-                        (temporary + index, now, card_id),
-                    )
-                for index, card_id in enumerate(destination_ids):
-                    connection.execute(
-                        "UPDATE cards SET position = ?, updated_at = ? WHERE id = ?",
-                        (index, now, card_id),
-                    )
+            case MoveCardAction():
+                card = validate_card(connection, board_id, operation.card_id)
+                validate_column(connection, board_id, operation.column_id)
+                relocate_card(
+                    connection,
+                    operation.card_id,
+                    card["column_id"],
+                    operation.column_id,
+                    operation.position,
+                )
+            case DeleteCardAction():
+                card = validate_card(connection, board_id, operation.card_id)
+                remove_card(connection, operation.card_id, card["column_id"])
+    touch_board(connection, board_id)
 
-        elif isinstance(operation, DeleteCardAction):
-            card = validate_card(connection, board_id, operation.card_id)
-            connection.execute("DELETE FROM cards WHERE id = ?", (operation.card_id,))
-            reindex_cards(connection, card["column_id"])
 
-    connection.execute(
-        "UPDATE boards SET updated_at = ? WHERE id = ?",
-        (utc_now(), board_id),
-    )
+def get_chat_messages(user_id: str) -> list[dict[str, str]]:
+    connection = connect_database()
+    try:
+        board = get_user_board(connection, user_id)
+        conversation_id = find_conversation(connection, board["id"])
+        return get_history(connection, conversation_id, limit=-1) if conversation_id else []
+    finally:
+        connection.close()
 
 
 async def chat_with_board(user_id: str, request: ChatRequest) -> dict:
@@ -434,35 +289,16 @@ async def chat_with_board(user_id: str, request: ChatRequest) -> dict:
 
     connection = connect_database()
     try:
-        board = get_board(connection, user_id)
-        if not board:
-            raise HTTPException(status_code=404, detail="Board not found.")
-        existing_conversation_id = get_existing_conversation(connection, board["id"])
-        history = (
-            get_history(connection, existing_conversation_id)
-            if existing_conversation_id
-            else []
-        )
-
-        system = (
-            "You manage a Kanban board. Return only JSON matching the requested schema. "
-            "Use only the board's current column and card IDs. Do not invent references. "
-            "For ordinary questions, return board_update as null."
-        )
-        messages = [
-            *history,
-            {"role": "user", "content": request.question},
-        ]
+        board = load_board(connection, user_id)
+        conversation_id = find_conversation(connection, board.id)
+        history = get_history(connection, conversation_id) if conversation_id else []
         try:
             client = AsyncAnthropic(api_key=api_key)
             message = await client.messages.create(
                 model=ANTHROPIC_MODEL,
                 max_tokens=2048,
-                system=(
-                    f"{system}\nCurrent board JSON:\n"
-                    f"{json.dumps(board, ensure_ascii=False)}"
-                ),
-                messages=messages,
+                system=f"{SYSTEM_PROMPT}\nCurrent board JSON:\n{board.model_dump_json()}",
+                messages=[*history, {"role": "user", "content": request.question}],
                 output_config={
                     "format": {
                         "type": "json_schema",
@@ -478,9 +314,9 @@ async def chat_with_board(user_id: str, request: ChatRequest) -> dict:
 
         parsed = parse_ai_response(message)
         with transaction(connection):
-            conversation_id = get_conversation(connection, board["id"])
+            conversation_id = get_conversation(connection, board.id)
             if parsed.board_update is not None:
-                apply_board_update(connection, board["id"], parsed.board_update)
+                apply_board_update(connection, board.id, parsed.board_update)
             append_messages(
                 connection,
                 conversation_id,
@@ -489,7 +325,7 @@ async def chat_with_board(user_id: str, request: ChatRequest) -> dict:
             )
         return {
             "response": parsed.response,
-            "board": get_board(connection, user_id),
+            "board": load_board(connection, user_id),
         }
     finally:
         connection.close()

@@ -1,3 +1,4 @@
+import json
 import os
 from types import SimpleNamespace
 
@@ -20,6 +21,7 @@ from app.ai import (
     get_history,
     parse_ai_response,
     chat_with_board,
+    get_chat_messages,
     ChatRequest,
 )
 from app.database import connect_database, initialize_database, transaction
@@ -276,3 +278,132 @@ async def test_connectivity_reports_provider_errors(monkeypatch):
 async def test_live_anthropic_connectivity():
     answer = await check_anthropic_connectivity()
     assert "4" in answer
+
+
+class RecordingAnthropic:
+    """Fake AsyncAnthropic that records create() arguments and returns fixed text."""
+
+    calls: list[dict] = []
+    reply = ""
+
+    def __init__(self, api_key):
+        self.messages = self
+
+    async def create(self, **kwargs):
+        RecordingAnthropic.calls.append(kwargs)
+        return SimpleNamespace(
+            content=[SimpleNamespace(type="text", text=RecordingAnthropic.reply)]
+        )
+
+
+@pytest.fixture
+def chat_database(monkeypatch, tmp_path):
+    database_path = tmp_path / "kanban.sqlite3"
+    monkeypatch.setenv("DATABASE_PATH", str(database_path))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setattr("app.ai.AsyncAnthropic", RecordingAnthropic)
+    RecordingAnthropic.calls = []
+    initialize_database(database_path)
+    return database_path
+
+
+def card_positions(database_path):
+    connection = connect_database(database_path)
+    try:
+        rows = connection.execute(
+            "SELECT column_id, position FROM cards ORDER BY column_id, position"
+        ).fetchall()
+    finally:
+        connection.close()
+    positions = {}
+    for row in rows:
+        positions.setdefault(row["column_id"], []).append(row["position"])
+    return positions
+
+
+@pytest.mark.asyncio
+async def test_chat_sends_board_and_history_and_applies_update(chat_database):
+    connection = connect_database(chat_database)
+    try:
+        with transaction(connection):
+            conversation_id = get_conversation(connection, "board-1")
+            append_messages(connection, conversation_id, "Earlier question", "Earlier answer")
+    finally:
+        connection.close()
+    RecordingAnthropic.reply = json.dumps({
+        "response": "Done.",
+        "board_update": {
+            "operations": [
+                {"action": "create", "column_id": "col-backlog", "title": "AI card", "position": 0},
+                {"action": "move", "card_id": "card-1", "column_id": "col-done", "position": 1},
+            ]
+        },
+    })
+
+    result = await chat_with_board("user-1", ChatRequest(question="Reorganise"))
+
+    call = RecordingAnthropic.calls[0]
+    assert call["model"] == ANTHROPIC_MODEL
+    assert '"id":"card-1"' in call["system"]
+    assert call["messages"] == [
+        {"role": "user", "content": "Earlier question"},
+        {"role": "assistant", "content": "Earlier answer"},
+        {"role": "user", "content": "Reorganise"},
+    ]
+    assert call["output_config"]["format"]["type"] == "json_schema"
+
+    assert result["response"] == "Done."
+    board = result["board"]
+    backlog = board.columns[0]
+    assert board.cards[backlog.cardIds[0]].title == "AI card"
+    assert backlog.cardIds[1:] == ["card-2"]
+    assert board.columns[4].cardIds == ["card-7", "card-1", "card-8"]
+    for positions in card_positions(chat_database).values():
+        assert positions == list(range(len(positions)))
+
+    assert get_chat_messages("user-1") == [
+        {"role": "user", "content": "Earlier question"},
+        {"role": "assistant", "content": "Earlier answer"},
+        {"role": "user", "content": "Reorganise"},
+        {"role": "assistant", "content": "Done."},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_chat_without_board_update_leaves_board_unchanged(chat_database):
+    RecordingAnthropic.reply = json.dumps({"response": "Eight cards.", "board_update": None})
+    before = card_positions(chat_database)
+
+    result = await chat_with_board("user-1", ChatRequest(question="How many cards?"))
+
+    assert result["response"] == "Eight cards."
+    assert card_positions(chat_database) == before
+    assert len(result["board"].cards) == 8
+
+
+@pytest.mark.asyncio
+async def test_chat_requires_api_key(chat_database, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+
+    with pytest.raises(HTTPException) as exc:
+        await chat_with_board("user-1", ChatRequest(question="Hi"))
+
+    assert exc.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_chat_reports_anthropic_errors(chat_database, monkeypatch):
+    class FailingAnthropic:
+        def __init__(self, api_key):
+            self.messages = self
+
+        async def create(self, **kwargs):
+            raise AnthropicError("provider failed")
+
+    monkeypatch.setattr("app.ai.AsyncAnthropic", FailingAnthropic)
+
+    with pytest.raises(HTTPException) as exc:
+        await chat_with_board("user-1", ChatRequest(question="Hi"))
+
+    assert exc.value.status_code == 502
+    assert get_chat_messages("user-1") == []

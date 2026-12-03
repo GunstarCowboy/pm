@@ -134,9 +134,9 @@
 
 **Success criteria:** Valid AI instructions update the board atomically; invalid or unrelated instructions do not corrupt board state.
 
-## Part 10: AI Chat Sidebar
+## Part 10: AI Chat Panel
 
-- [x] Add a sidebar chat widget aligned with the existing visual palette.
+- [x] Add a chat panel aligned with the existing visual palette. It sits full-width below the header rather than as a sidebar, so the board columns keep their width (see [SNAGGING.md](./SNAGGING.md)).
 - [x] Display user and assistant messages.
 - [x] Submit questions to the backend with the active conversation.
 - [x] Apply Structured Output board updates through existing backend APIs or one validated board-update API.

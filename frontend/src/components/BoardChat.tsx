@@ -1,28 +1,44 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { chatWithBoard, type ChatResponse } from "@/lib/board-api";
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  chatWithBoard,
+  getChatMessages,
+  type ChatMessage,
+  type ChatResponse,
+} from "@/lib/board-api";
 import type { BoardData } from "@/lib/kanban";
-
-type Message = {
-  role: "user" | "assistant";
-  content: string;
-};
 
 type BoardChatProps = {
   onBoardUpdate: (board: BoardData) => void;
+  onSendingChange: (isSending: boolean) => void;
+  isBoardBusy: boolean;
 };
 
-export const BoardChat = ({ onBoardUpdate }: BoardChatProps) => {
-  const [messages, setMessages] = useState<Message[]>([]);
+export const BoardChat = ({
+  onBoardUpdate,
+  onSendingChange,
+  isBoardBusy,
+}: BoardChatProps) => {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [question, setQuestion] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    getChatMessages().then(
+      (history) => setMessages((current) => [...history, ...current]),
+      (cause) =>
+        setError(
+          cause instanceof Error ? cause.message : "Unable to load the chat."
+        )
+    );
+  }, []);
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const trimmedQuestion = question.trim();
-    if (!trimmedQuestion || isSending) {
+    if (!trimmedQuestion || isSending || isBoardBusy) {
       return;
     }
 
@@ -33,6 +49,7 @@ export const BoardChat = ({ onBoardUpdate }: BoardChatProps) => {
     setQuestion("");
     setError(null);
     setIsSending(true);
+    onSendingChange(true);
     try {
       const result: ChatResponse = await chatWithBoard(trimmedQuestion);
       setMessages((current) => [
@@ -46,6 +63,7 @@ export const BoardChat = ({ onBoardUpdate }: BoardChatProps) => {
       );
     } finally {
       setIsSending(false);
+      onSendingChange(false);
     }
   };
 
@@ -113,7 +131,7 @@ export const BoardChat = ({ onBoardUpdate }: BoardChatProps) => {
         />
         <button
           type="submit"
-          disabled={isSending || !question.trim()}
+          disabled={isSending || isBoardBusy || !question.trim()}
           className="mt-3 w-full rounded-full bg-[var(--secondary-purple)] px-4 py-2.5 text-sm font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
         >
           Send

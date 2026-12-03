@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { KanbanBoard } from "@/components/KanbanBoard";
 import * as boardApi from "@/lib/board-api";
-import { initialData, type BoardData } from "@/lib/kanban";
+import type { BoardData } from "@/lib/kanban";
+import { initialData } from "@/test/fixtures";
 
 vi.mock("@/lib/board-api", () => ({
   getBoard: vi.fn(),
@@ -12,6 +13,7 @@ vi.mock("@/lib/board-api", () => ({
   updateCard: vi.fn(),
   deleteCard: vi.fn(),
   moveBoardCard: vi.fn(),
+  getChatMessages: vi.fn().mockResolvedValue([]),
   chatWithBoard: vi.fn(),
 }));
 
@@ -115,6 +117,34 @@ describe("KanbanBoard", () => {
 
     expect(await screen.findByText("AI-created card")).toBeInTheDocument();
     expect(await within(chat).findByText("I added the card.")).toBeInTheDocument();
+  });
+
+  it("locks board edits while the AI chat is responding", async () => {
+    const user = userEvent.setup();
+    let finishChat: (value: boardApi.ChatResponse) => void = () => {};
+    vi.mocked(boardApi.chatWithBoard).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishChat = resolve;
+      })
+    );
+
+    render(<KanbanBoard onSignOut={vi.fn()} />);
+
+    const column = await screen.findByTestId("column-col-backlog");
+    const chat = screen.getByRole("complementary", { name: "AI board chat" });
+    await user.type(
+      within(chat).getByLabelText("Ask the board assistant"),
+      "Add a card"
+    );
+    await user.click(within(chat).getByRole("button", { name: "Send" }));
+
+    expect(within(column).getByLabelText("Column title")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeDisabled();
+
+    finishChat({ response: "Done.", board: cloneInitialBoard() });
+
+    expect(await within(chat).findByText("Done.")).toBeInTheDocument();
+    expect(within(column).getByLabelText("Column title")).toBeEnabled();
   });
 
   it("saves a column rename through the API", async () => {

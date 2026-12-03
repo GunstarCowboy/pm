@@ -17,9 +17,11 @@ const request = async (
     headers,
   });
   if (!response.ok) {
-    const body = await response.text();
+    const body = await response.json().catch(() => null);
     throw new Error(
-      `Board API request failed (${response.status}): ${body || response.statusText}`
+      typeof body?.detail === "string"
+        ? body.detail
+        : `Request failed (${response.status}). Please try again.`
     );
   }
   return response;
@@ -83,10 +85,17 @@ export const moveBoardCard = (
     }
   );
 
+export type ChatMessage = {
+  role: "user" | "assistant";
+  content: string;
+};
+
 export type ChatResponse = {
   response: string;
   board: BoardData;
 };
+
+export const getChatMessages = () => requestJson<ChatMessage[]>("/chat");
 
 export const chatWithBoard = (question: string) =>
   requestJson<ChatResponse>("/chat", {

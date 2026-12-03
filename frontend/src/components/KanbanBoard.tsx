@@ -33,6 +33,7 @@ export const KanbanBoard = ({ onSignOut }: KanbanBoardProps) => {
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [isChatSending, setIsChatSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const savingRef = useRef(false);
 
@@ -98,6 +99,7 @@ export const KanbanBoard = ({ onSignOut }: KanbanBoardProps) => {
     if (
       !board ||
       isSaving ||
+      isChatSending ||
       savingRef.current ||
       !over ||
       active.id === over.id
@@ -235,10 +237,11 @@ export const KanbanBoard = ({ onSignOut }: KanbanBoardProps) => {
   }
 
   const activeCard = activeCardId ? cardsById[activeCardId] : null;
+  const isBusy = isSaving || isChatSending;
 
   return (
     <main
-      aria-busy={isSaving}
+      aria-busy={isBusy}
       className="mx-auto flex min-h-screen max-w-[1560px] flex-col gap-8 px-5 pb-12 pt-8 md:px-8 md:pt-12"
     >
       {error && (
@@ -263,7 +266,7 @@ export const KanbanBoard = ({ onSignOut }: KanbanBoardProps) => {
           {onSignOut && (
             <button
               type="button"
-              disabled={isSaving}
+              disabled={isBusy}
               onClick={onSignOut}
               className="rounded-full border border-[var(--stroke)] bg-[var(--surface-strong)] px-4 py-2 text-sm font-semibold text-[var(--gray-text)] transition hover:border-[var(--primary-blue)] hover:text-[var(--navy-dark)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary-blue)] disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -286,7 +289,11 @@ export const KanbanBoard = ({ onSignOut }: KanbanBoardProps) => {
         </div>
       </header>
 
-      <BoardChat onBoardUpdate={setBoard} />
+      <BoardChat
+        onBoardUpdate={setBoard}
+        onSendingChange={setIsChatSending}
+        isBoardBusy={isSaving}
+      />
 
       <DndContext
         sensors={sensors}
@@ -304,7 +311,7 @@ export const KanbanBoard = ({ onSignOut }: KanbanBoardProps) => {
               onAddCard={handleAddCard}
               onEditCard={handleEditCard}
               onDeleteCard={handleDeleteCard}
-              isBusy={isSaving}
+              isBusy={isBusy}
             />
           ))}
         </section>

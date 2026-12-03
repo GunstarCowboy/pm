@@ -19,7 +19,7 @@ Frontend (run from `frontend/`):
 - `npm run dev` (set `NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000` to reach a separately running backend)
 - `npm run lint`, `npm run build` (static export to `out/`)
 - Unit tests: `npm run test:unit`; single file: `npx vitest run src/components/KanbanBoard.test.tsx`; by name: `npx vitest run -t "<name>"`
-- E2E: `npm run test:e2e`. Playwright starts its own backend on :8001 from `backend/.venv` with a temp SQLite DB, plus Next dev on :3000. Chromium can't currently be launched on this host (see SNAGGING.md).
+- E2E: `npm run test:e2e`. Playwright starts its own backend on :8001 from `backend/.venv` with a temp SQLite DB, plus Next dev on :3000.
 
 Docker: `scripts/start.sh` / `scripts/stop.sh` (or `.ps1`) build the `pm-mvp` image and run it on port 8000 with `--env-file .env`, bind-mounting `data/` to `/data`.
 
@@ -34,10 +34,11 @@ Docker: `scripts/start.sh` / `scripts/stop.sh` (or `.ps1`) build the `pm-mvp` im
   - Never drop or recreate an existing DB; add ordered migrations instead.
   - The path comes from `DATABASE_PATH` and defaults to `data/kanban.sqlite3`.
   - Use the `transaction()` helper for writes.
-  - `(column_id, position)` is unique, so reordering several cards at once must first move rows to temporary positions (see `reindex_cards` in `board_api.py` and `ai.py`).
-- **AI chat** (`backend/app/ai.py`, `POST /api/users/{user_id}/board/chat`):
+  - `(column_id, position)` is unique, so card order is always written through `save_order` in `board_api.py`, which parks rows at temporary positions first.
+- **Shared board helpers**: `board_api.py` holds `load_board`, `insert_card`, `edit_card`, `relocate_card`, and `remove_card`. Both the REST routes and the AI's `apply_board_update` call them; don't add board writes in `ai.py`.
+- **AI chat** (`backend/app/ai.py`, `POST /api/users/{user_id}/board/chat`; `GET` on the same path returns the stored history):
   - It sends the full board JSON in the system prompt, plus the last 20 stored messages, to `claude-sonnet-5-5`.
   - The response uses structured output: a JSON schema generated from the Pydantic `AIResponse` model, passed in `output_config.format`.
   - It applies the returned create/edit/move/delete actions in one transaction and rolls them all back if any card or column ID is invalid. The endpoint returns `{response, board}`.
   - The Anthropic API rejects `maxItems` and `minimum` in the schema. Enforce limits with Pydantic validators, not `Field` constraints that emit those keywords.
-- `.env` is loaded from the repo root by both `main.py` and `ai.py`. Tests mock `app.ai.AsyncAnthropic` with monkeypatch.
+- `.env` is loaded from the repo root by `ai.py`. Tests mock `app.ai.AsyncAnthropic` with monkeypatch.

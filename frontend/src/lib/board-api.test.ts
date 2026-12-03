@@ -95,7 +95,17 @@ describe("board API client", () => {
 
     await expect(
       createCard("col-backlog", "New card", "")
-    ).rejects.toThrow("Board API request failed (503)");
+    ).rejects.toThrow("Database unavailable");
+  });
+
+  it("uses a short message when the error detail is not text", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ detail: [{ msg: "Field required" }] }, 422)
+    );
+
+    await expect(createCard("col-backlog", "New card", "")).rejects.toThrow(
+      "Request failed (422). Please try again."
+    );
   });
 
   it("submits a chat question and returns the assistant response and board", async () => {

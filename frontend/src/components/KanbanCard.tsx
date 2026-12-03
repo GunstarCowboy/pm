@@ -101,15 +101,24 @@ export const KanbanCard = ({
             <h4 className="font-display text-base font-semibold text-[var(--navy-dark)]">
               {card.title}
             </h4>
-            <p className="mt-2 text-sm leading-6 text-[var(--gray-text)]">
-              {card.details}
+            <p
+              className={clsx(
+                "mt-2 text-sm leading-6 text-[var(--gray-text)]",
+                !card.details && "italic"
+              )}
+            >
+              {card.details || "No details yet."}
             </p>
           </div>
           <div className="flex flex-col items-end gap-1">
             <button
               type="button"
               disabled={isBusy}
-              onClick={() => setIsEditing(true)}
+              onClick={() => {
+                setTitle(card.title);
+                setDetails(card.details);
+                setIsEditing(true);
+              }}
               className="flex h-7 w-7 items-center justify-center rounded-full border border-transparent text-[var(--primary-blue)] transition hover:border-[var(--stroke)] hover:bg-[var(--surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary-blue)]"
               aria-label={`Edit ${card.title}`}
               title="Edit card"

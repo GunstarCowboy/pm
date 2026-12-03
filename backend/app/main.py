@@ -2,19 +2,11 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator
 
-from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-load_dotenv(Path(__file__).resolve().parents[2] / ".env")
-
-from app.ai import (
-    ANTHROPIC_MODEL,
-    ChatRequest,
-    chat_with_board,
-    check_anthropic_connectivity,
-)
+from app.ai import ChatRequest, chat_with_board, get_chat_messages
 from app.board_api import router as board_router
 from app.database import initialize_database
 
@@ -46,14 +38,9 @@ def hello():
     return {"message": "Hello from FastAPI"}
 
 
-@app.get("/api/ai/connectivity")
-async def ai_connectivity():
-    answer = await check_anthropic_connectivity()
-    return {
-        "provider": "anthropic",
-        "model": ANTHROPIC_MODEL,
-        "answer": answer,
-    }
+@app.get("/api/users/{user_id}/board/chat")
+def ai_chat_messages(user_id: str):
+    return get_chat_messages(user_id)
 
 
 @app.post("/api/users/{user_id}/board/chat")

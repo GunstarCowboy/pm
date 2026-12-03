@@ -15,6 +15,8 @@ const dragCardToColumn = async (
 ) => {
   const card = page.getByTestId(`card-${cardId}`);
   const column = page.getByTestId(`column-${columnId}`);
+  // Mouse coordinates must be inside the viewport; the board sits below the chat panel.
+  await card.scrollIntoViewIfNeeded();
   const cardBox = await card.boundingBox();
   const columnBox = await column.boundingBox();
   if (!cardBox || !columnBox) {

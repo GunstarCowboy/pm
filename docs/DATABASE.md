@@ -45,6 +45,8 @@ The backend currently initializes schema version 1 during FastAPI startup, seeds
 - `PATCH /api/users/{user_id}/board/cards/{card_id}` updates a card's title and/or details.
 - `DELETE /api/users/{user_id}/board/cards/{card_id}` deletes a card.
 - `PATCH /api/users/{user_id}/board/cards/{card_id}/move` moves or reorders a card with `{"column_id":"...","position":0}`; omit `position` to append.
+- `GET /api/users/{user_id}/board/chat` returns the board's stored conversation as `[{"role":"user"|"assistant","content":"..."}]`, oldest first.
+- `POST /api/users/{user_id}/board/chat` sends `{"question":"..."}` to the AI, applies any card changes it returns in one transaction, stores the question and answer, and returns `{"response":"...","board":{...}}`.
 
 The board response preserves the frontend model by returning ordered columns with `cardIds` and a card map keyed by ID. Unknown users, boards, columns, and cards return `404`; invalid request data or positions return `422`.
 

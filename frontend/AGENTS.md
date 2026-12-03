@@ -12,7 +12,7 @@
 
 ## Existing Structure
 
-- `src/app/page.tsx` renders `KanbanBoard`.
+- `src/app/page.tsx` renders `AuthGate`, which shows the sign-in form and then `KanbanBoard`.
 - `src/app/layout.tsx` provides the app shell and global styles.
 - `src/app/globals.css` contains design tokens and global visual styles.
 - `src/components/KanbanBoard.tsx` owns board state and drag-and-drop coordination.
@@ -20,11 +20,14 @@
 - `src/components/KanbanCard.tsx` renders sortable card content and delete actions.
 - `src/components/NewCardForm.tsx` creates cards within a column.
 - `src/components/KanbanCardPreview.tsx` renders the drag overlay.
-- `src/lib/kanban.ts` defines board types and initial data plus board move helpers.
+- `src/components/BoardChat.tsx` renders the AI chat panel below the header and loads the stored conversation.
+- `src/lib/kanban.ts` defines board types and the `moveCard` helper.
+- `src/lib/board-api.ts` wraps the FastAPI board and chat endpoints.
+- `src/test/fixtures.ts` holds the demo board used by component tests.
 
 ## Current Behavior
 
-- The demo starts with five fixed columns and eight cards.
+- A new database starts with five fixed columns and eight cards.
 - The root page gates the board behind a client-side demo sign-in (`user` / `password`).
 - Signing out returns to the sign-in form; demo authentication is held in memory only.
 - Board state loads from and saves to the FastAPI board API.
@@ -32,6 +35,7 @@
 - Columns can be renamed through inline inputs.
 - Cards can be created, edited, deleted, reordered within a column, or moved between columns.
 - Drag-and-drop uses pointer sensors and dnd-kit.
+- The AI chat can create, edit, move, and delete cards; the board refreshes from the chat response. Board edits are locked while the chat is responding, and chat sending is locked while a board change is saving.
 
 ## Commands
 
@@ -39,7 +43,7 @@
 - `npm run build`: create the production build.
 - `npm run lint`: run ESLint.
 - `npm run test:unit`: run Vitest.
-- `npm run test:e2e`: run Playwright.
+- `npm run test:e2e`: run Playwright (starts its own backend on :8001 and Next dev on :3000).
 - `npm run test:all`: run unit and E2E tests.
 
 ## Implementation Guidance
@@ -50,5 +54,4 @@
 - Keep the one-board MVP simple.
 - Use existing dnd-kit patterns for drag and drop.
 - Prefer existing components and `src/lib/kanban.ts` helpers before adding abstractions.
-- Later API integration should replace in-memory mutations without changing the board data model more than necessary.
 - Run the smallest relevant test command after changes, then broader tests for final verification.

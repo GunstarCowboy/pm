@@ -1,3 +1,5 @@
+import asyncio
+
 import httpx2
 import pytest
 
@@ -41,18 +43,6 @@ async def test_hello_api(client):
 
 
 @pytest.mark.asyncio
-async def test_ai_connectivity_endpoint_reports_missing_key(client, monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-
-    response = await client.get("/api/ai/connectivity")
-
-    assert response.status_code == 503
-    assert response.json() == {
-        "detail": "ANTHROPIC_API_KEY is not configured"
-    }
-
-
-@pytest.mark.asyncio
 async def test_ai_chat_endpoint_returns_response_and_board(client, monkeypatch):
     async def mock_chat(user_id, request):
         assert user_id == "user-1"
@@ -77,6 +67,16 @@ async def test_ai_chat_endpoint_returns_response_and_board(client, monkeypatch):
     assert response.status_code == 200
     assert response.json()["response"] == "There are eight cards."
     assert response.json()["board"]["id"] == "board-1"
+
+
+@pytest.mark.asyncio
+async def test_chat_history_endpoint(client):
+    response = await client.get("/api/users/user-1/board/chat")
+    assert response.status_code == 200
+    assert response.json() == []
+
+    response = await client.get("/api/users/missing-user/board/chat")
+    assert response.status_code == 404
 
 
 def test_initializes_and_seeds_database_idempotently(tmp_path):
@@ -109,6 +109,15 @@ async def test_reads_seeded_board_in_frontend_shape(client):
     ]
     assert board["columns"][0]["cardIds"] == ["card-1", "card-2"]
     assert board["cards"]["card-1"]["title"] == "Align roadmap themes"
+
+
+@pytest.mark.asyncio
+async def test_concurrent_board_reads_succeed(client):
+    responses = await asyncio.gather(
+        *(client.get("/api/users/user-1/board") for _ in range(50))
+    )
+
+    assert [response.status_code for response in responses] == [200] * 50
 
 
 @pytest.mark.asyncio
@@ -190,6 +199,17 @@ async def test_creates_updates_and_deletes_card(client):
         "card-2",
         card_id,
     ]
+
+
+@pytest.mark.asyncio
+async def test_card_without_details_stores_empty_details(client):
+    response = await client.post(
+        "/api/users/user-1/board/columns/col-backlog/cards",
+        json={"title": "Bare card", "details": "   "},
+    )
+
+    assert response.status_code == 201
+    assert response.json()["details"] == ""
 
 
 @pytest.mark.asyncio

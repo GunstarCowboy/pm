@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthGate } from "@/components/AuthGate";
 import * as boardApi from "@/lib/board-api";
-import { initialData } from "@/lib/kanban";
+import { initialData } from "@/test/fixtures";
 
 vi.mock("@/lib/board-api", () => ({
   getBoard: vi.fn(),
@@ -12,6 +12,7 @@ vi.mock("@/lib/board-api", () => ({
   updateCard: vi.fn(),
   deleteCard: vi.fn(),
   moveBoardCard: vi.fn(),
+  getChatMessages: vi.fn().mockResolvedValue([]),
 }));
 
 describe("AuthGate", () => {
