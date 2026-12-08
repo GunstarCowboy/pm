@@ -157,9 +157,9 @@
 - [x] "My work" view: open cards assigned to you across all boards, grouped by due date, linking back to the card.
 - [x] Modern UI revamp (see Current UI Design Decisions) with search/priority/assignee filters and board stats.
 
-**Tests:** Backend: 74 pytest tests across auth, boards/sharing, cards/comments, database migrations, and AI (99% line coverage with `--cov=app`). Frontend: 62 Vitest tests (about 96% of component lines) and 15 independent Playwright tests covering auth, board editing, drag-and-drop with rollback, and a two-browser sharing flow.
+**Tests:** Backend: 76 pytest tests across auth, boards/sharing, cards/comments, database migrations, and AI (99% line coverage with `--cov=app`). Frontend: 67 Vitest tests (about 96% of component lines) and 17 independent Playwright tests covering auth, board editing, column reordering, drag-and-drop with rollback, My work, and a two-browser sharing flow.
 
-**Latest verification (2026-12-08):** All suites pass; the Playwright suite passed 45/45 with `--repeat-each=3`. Lint, TypeScript, and the static build pass. The Docker image builds and serves the app; login and board listing work through it.
+**Latest verification (2026-12-08):** All suites pass (an earlier 15-test Playwright run also passed 45/45 with `--repeat-each=3`). Desktop and 390px mobile layouts were checked by screenshot. Lint, TypeScript, and the static build pass. The Docker image builds and serves the app; login and board listing work through it.
 
 **Possible next steps:** card due-date reminders, board templates, and in-app notifications for shares and assignments.
 
