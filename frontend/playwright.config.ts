@@ -16,7 +16,7 @@ export default defineConfig({
     {
       command:
         "cd ../backend && .venv/bin/python -m uvicorn app.main:app --app-dir . --host 127.0.0.1 --port 8001",
-      url: "http://127.0.0.1:8001/api/hello",
+      url: "http://127.0.0.1:8001/api/health",
       reuseExistingServer: false,
       timeout: 120_000,
       env: {

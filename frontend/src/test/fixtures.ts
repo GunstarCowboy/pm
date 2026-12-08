@@ -1,57 +1,62 @@
-import type { BoardData } from "@/lib/kanban";
+import type { BoardData, BoardSummary, Card, Member, User } from "@/lib/kanban";
 
-export const initialData: BoardData = {
+export const me: User = { id: "user-1", username: "user", display_name: "Demo User" };
+export const alice: User = { id: "user-2", username: "alice", display_name: "Alice Anders" };
+
+export const makeCard = (id: string, title: string, overrides: Partial<Card> = {}): Card => ({
+  id,
+  title,
+  details: "",
+  priority: null,
+  due_date: null,
+  assignee_id: null,
+  labels: [],
+  comment_count: 0,
+  created_at: "2026-12-01T10:00:00Z",
+  updated_at: "2026-12-01T10:00:00Z",
+  ...overrides,
+});
+
+export const members: Member[] = [
+  { ...me, role: "owner" },
+  { ...alice, role: "editor" },
+];
+
+/** A fresh, deep-copied board each call so tests cannot leak state. */
+export const makeBoard = (overrides: Partial<BoardData> = {}): BoardData => ({
+  id: "board-1",
+  title: "Project Board",
+  description: "Main project",
+  role: "owner",
+  members: members.map((member) => ({ ...member })),
   columns: [
     { id: "col-backlog", title: "Backlog", cardIds: ["card-1", "card-2"] },
-    { id: "col-discovery", title: "Discovery", cardIds: ["card-3"] },
-    {
-      id: "col-progress",
-      title: "In Progress",
-      cardIds: ["card-4", "card-5"],
-    },
-    { id: "col-review", title: "Review", cardIds: ["card-6"] },
-    { id: "col-done", title: "Done", cardIds: ["card-7", "card-8"] },
+    { id: "col-progress", title: "In Progress", cardIds: ["card-3"] },
+    { id: "col-done", title: "Done", cardIds: ["card-4"] },
   ],
   cards: {
-    "card-1": {
-      id: "card-1",
-      title: "Align roadmap themes",
-      details: "Draft quarterly themes with impact statements and metrics.",
-    },
-    "card-2": {
-      id: "card-2",
-      title: "Gather customer signals",
-      details: "Review support tags, sales notes, and churn feedback.",
-    },
-    "card-3": {
-      id: "card-3",
-      title: "Prototype analytics view",
-      details: "Sketch initial dashboard layout and key drill-downs.",
-    },
-    "card-4": {
-      id: "card-4",
-      title: "Refine status language",
-      details: "Standardize column labels and tone across the board.",
-    },
-    "card-5": {
-      id: "card-5",
-      title: "Design card layout",
-      details: "Add hierarchy and spacing for scanning dense lists.",
-    },
-    "card-6": {
-      id: "card-6",
-      title: "QA micro-interactions",
-      details: "Verify hover, focus, and loading states.",
-    },
-    "card-7": {
-      id: "card-7",
-      title: "Ship marketing page",
-      details: "Final copy approved and asset pack delivered.",
-    },
-    "card-8": {
-      id: "card-8",
-      title: "Close onboarding sprint",
-      details: "Document release notes and share internally.",
-    },
+    "card-1": makeCard("card-1", "Align roadmap themes", {
+      details: "Draft quarterly themes.",
+      priority: "high",
+      labels: ["strategy"],
+      assignee_id: "user-2",
+    }),
+    "card-2": makeCard("card-2", "Gather customer signals", { due_date: "2020-01-01" }),
+    "card-3": makeCard("card-3", "Design card layout", { priority: "low", comment_count: 2 }),
+    "card-4": makeCard("card-4", "Ship marketing page"),
   },
-};
+  ...overrides,
+});
+
+export const makeSummary = (overrides: Partial<BoardSummary> = {}): BoardSummary => ({
+  id: "board-1",
+  title: "Project Board",
+  description: "",
+  role: "owner",
+  owner: me,
+  member_count: 2,
+  card_count: 4,
+  done_count: 1,
+  updated_at: "2026-12-01T10:00:00Z",
+  ...overrides,
+});

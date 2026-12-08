@@ -1,21 +1,28 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
-import {
-  chatWithBoard,
-  getChatMessages,
-  type ChatMessage,
-  type ChatResponse,
-} from "@/lib/board-api";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import clsx from "clsx";
+import { Drawer, ErrorText, SendIcon, SparkIcon } from "@/components/ui";
+import { chatWithBoard, errorMessage, getChatMessages, type ChatMessage } from "@/lib/api";
 import type { BoardData } from "@/lib/kanban";
 
 type BoardChatProps = {
+  boardId: string;
+  onClose: () => void;
   onBoardUpdate: (board: BoardData) => void;
   onSendingChange: (isSending: boolean) => void;
   isBoardBusy: boolean;
 };
 
+const SUGGESTIONS = [
+  "Summarize what is in progress",
+  "Which cards are overdue?",
+  "Add a QA card to Review with high priority",
+];
+
 export const BoardChat = ({
+  boardId,
+  onClose,
   onBoardUpdate,
   onSendingChange,
   isBoardBusy,
@@ -24,99 +31,99 @@ export const BoardChat = ({
   const [question, setQuestion] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    getChatMessages().then(
+    getChatMessages(boardId).then(
       (history) => setMessages((current) => [...history, ...current]),
-      (cause) =>
-        setError(
-          cause instanceof Error ? cause.message : "Unable to load the chat."
-        )
+      (cause) => setError(errorMessage(cause, "Unable to load the chat."))
     );
-  }, []);
+  }, [boardId]);
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmedQuestion = question.trim();
-    if (!trimmedQuestion || isSending || isBoardBusy) {
+  useEffect(() => {
+    endRef.current?.scrollIntoView?.({ block: "end" });
+  }, [messages, isSending]);
+
+  const send = async (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed || isSending || isBoardBusy) {
       return;
     }
-
-    setMessages((current) => [
-      ...current,
-      { role: "user", content: trimmedQuestion },
-    ]);
+    setMessages((current) => [...current, { role: "user", content: trimmed }]);
     setQuestion("");
     setError(null);
     setIsSending(true);
     onSendingChange(true);
     try {
-      const result: ChatResponse = await chatWithBoard(trimmedQuestion);
-      setMessages((current) => [
-        ...current,
-        { role: "assistant", content: result.response },
-      ]);
+      const result = await chatWithBoard(boardId, trimmed);
+      setMessages((current) => [...current, { role: "assistant", content: result.response }]);
       onBoardUpdate(result.board);
     } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Unable to reach the AI."
-      );
+      setError(errorMessage(cause, "Unable to reach the AI."));
     } finally {
       setIsSending(false);
       onSendingChange(false);
     }
   };
 
-  return (
-    <aside
-      aria-label="AI board chat"
-      className="flex h-[300px] min-h-[260px] w-full flex-col rounded-[1.6rem] border border-[var(--stroke)] bg-[var(--surface-strong)] shadow-[var(--shadow)]"
-    >
-      <header className="border-b border-[var(--stroke)] px-5 py-4">
-        <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--gray-text)]">
-          Board assistant
-        </p>
-      </header>
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void send(question);
+  };
 
-      <div
-        className="flex-1 space-y-3 overflow-y-auto px-4 py-4"
-        aria-live="polite"
-      >
-        {messages.length === 0 ? (
-          <p className="text-sm leading-6 text-[var(--gray-text)]">
-            Ask about the board or request card changes.
-          </p>
-        ) : (
-          messages.map((message, index) => (
-            <div
-              key={`${message.role}-${index}`}
-              className={
-                message.role === "user"
-                  ? "ml-8 rounded-2xl bg-[var(--primary-blue)]/12 px-4 py-3 text-sm text-[var(--navy-dark)]"
-                  : "mr-8 rounded-2xl border border-[var(--stroke)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--navy-dark)]"
-              }
-            >
-              <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--gray-text)]">
-                {message.role === "user" ? "You" : "Assistant"}
-              </span>
-              {message.content}
+  return (
+    <Drawer title="Board assistant" icon={SparkIcon} onClose={onClose}>
+      <div className="scrollbar-thin flex-1 space-y-3 overflow-y-auto px-5 py-4" aria-live="polite">
+        {messages.length === 0 && !isSending && (
+          <div className="space-y-3">
+            <p className="text-sm text-muted">
+              Ask about this board or request changes. The assistant can create, edit, move, assign,
+              and prioritize cards.
+            </p>
+            <div className="flex flex-col items-start gap-2">
+              {SUGGESTIONS.map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  disabled={isBoardBusy}
+                  onClick={() => void send(suggestion)}
+                  className="rounded-full border border-stroke px-3 py-1.5 text-xs font-medium text-ink transition hover:border-blue hover:text-blue"
+                >
+                  {suggestion}
+                </button>
+              ))}
             </div>
-          ))
+          </div>
         )}
+        {messages.map((message, index) => (
+          <div
+            key={`${message.role}-${index}`}
+            className={clsx(
+              "max-w-[85%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-sm",
+              message.role === "user"
+                ? "ml-auto rounded-br-md bg-purple text-white"
+                : "mr-auto rounded-bl-md bg-column text-ink"
+            )}
+          >
+            <span className="sr-only">{message.role === "user" ? "You: " : "Assistant: "}</span>
+            {message.content}
+          </div>
+        ))}
         {isSending && (
-          <p role="status" className="text-sm text-[var(--gray-text)]">
+          <p role="status" className="mr-auto flex items-center gap-1.5 rounded-2xl bg-column px-3.5 py-2.5 text-sm text-muted">
             Thinking...
           </p>
         )}
+        <div ref={endRef} />
       </div>
 
       {error && (
-        <p role="alert" className="px-5 pb-2 text-sm font-semibold text-[var(--secondary-purple)]">
-          {error}
-        </p>
+        <div className="px-5 pb-2">
+          <ErrorText>{error}</ErrorText>
+        </div>
       )}
 
-      <form onSubmit={handleSubmit} className="border-t border-[var(--stroke)] p-4">
+      <form onSubmit={handleSubmit} className="flex items-end gap-2 border-t border-stroke p-4">
         <label htmlFor="board-chat-question" className="sr-only">
           Ask the board assistant
         </label>
@@ -124,19 +131,26 @@ export const BoardChat = ({
           id="board-chat-question"
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }
+          }}
           placeholder="Ask about or update the board"
           rows={2}
           disabled={isSending}
-          className="w-full resize-none rounded-xl border border-[var(--stroke)] bg-[var(--surface)] px-3 py-2.5 text-sm text-[var(--navy-dark)] outline-none transition focus:border-[var(--primary-blue)] disabled:opacity-60"
+          className="field resize-none"
         />
         <button
           type="submit"
           disabled={isSending || isBoardBusy || !question.trim()}
-          className="mt-3 w-full rounded-full bg-[var(--secondary-purple)] px-4 py-2.5 text-sm font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+          className="btn-primary !p-2.5"
+          aria-label="Send"
         >
-          Send
+          <SendIcon />
         </button>
       </form>
-    </aside>
+    </Drawer>
   );
 };

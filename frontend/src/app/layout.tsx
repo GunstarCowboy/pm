@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Kanban Studio",
-  description: "A focused, single-board kanban workspace.",
+  description: "Shared Kanban boards for planning and tracking projects.",
 };
 
 export default function RootLayout({
