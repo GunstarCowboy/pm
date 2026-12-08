@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { KanbanCard } from "@/components/KanbanCard";
-import { PlusIcon, TrashIcon } from "@/components/ui";
+import { ChevronLeftIcon, ChevronRightIcon, PlusIcon, TrashIcon } from "@/components/ui";
 import type { Card, Column, Member } from "@/lib/kanban";
 
 const COLUMN_ACCENTS = ["#888888", "#209dd7", "#753991", "#ecad0a", "#16a34a", "#032147"];
@@ -11,6 +11,7 @@ const COLUMN_ACCENTS = ["#888888", "#209dd7", "#753991", "#ecad0a", "#16a34a", "
 type KanbanColumnProps = {
   column: Column;
   index: number;
+  columnCount: number;
   cards: Card[];
   membersById: Record<string, Member>;
   editable: boolean;
@@ -18,6 +19,7 @@ type KanbanColumnProps = {
   canDelete: boolean;
   onRename: (columnId: string, title: string) => Promise<boolean>;
   onDelete: (columnId: string) => Promise<boolean>;
+  onMove: (columnId: string, position: number) => Promise<boolean>;
   onAddCard: (columnId: string, title: string) => Promise<boolean>;
   onOpenCard: (cardId: string) => void;
 };
@@ -25,6 +27,7 @@ type KanbanColumnProps = {
 export const KanbanColumn = ({
   column,
   index,
+  columnCount,
   cards,
   membersById,
   editable,
@@ -32,6 +35,7 @@ export const KanbanColumn = ({
   canDelete,
   onRename,
   onDelete,
+  onMove,
   onAddCard,
   onOpenCard,
 }: KanbanColumnProps) => {
@@ -94,6 +98,28 @@ export const KanbanColumn = ({
         <span className="rounded-full bg-white/70 px-2 py-0.5 text-xs font-semibold text-muted">
           {cards.length}
         </span>
+        {editable && (
+          <span className="flex opacity-0 transition focus-within:opacity-100 group-hover:opacity-100">
+            <button
+              type="button"
+              onClick={() => void onMove(column.id, index - 1)}
+              disabled={isBusy || index === 0}
+              className="rounded-md p-1 text-muted hover:bg-white hover:text-ink disabled:invisible"
+              aria-label={`Move column ${column.title} left`}
+            >
+              <ChevronLeftIcon className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void onMove(column.id, index + 1)}
+              disabled={isBusy || index === columnCount - 1}
+              className="rounded-md p-1 text-muted hover:bg-white hover:text-ink disabled:invisible"
+              aria-label={`Move column ${column.title} right`}
+            >
+              <ChevronRightIcon className="h-3.5 w-3.5" />
+            </button>
+          </span>
+        )}
         {editable && canDelete && (
           <button
             type="button"

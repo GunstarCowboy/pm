@@ -151,7 +151,7 @@
 - [x] Schema v2 migration that preserves existing v1 data (verified on a copy of the real `data/kanban.sqlite3`).
 - [x] Multiple boards per user with create, rename, describe, and delete.
 - [x] Sharing with owner/editor/viewer roles, user search, role changes, removal, and leaving.
-- [x] Columns can be added and deleted (at least one remains).
+- [x] Columns can be added, deleted (at least one remains), and reordered.
 - [x] Cards gain priority, due date, assignee (board members only), and labels; card comments; per-board activity feed.
 - [x] AI chat per board and per user; the assistant can set the new card fields.
 - [x] "My work" view: open cards assigned to you across all boards, grouped by due date, linking back to the card.
@@ -161,5 +161,5 @@
 
 **Latest verification (2026-12-08):** All suites pass; the Playwright suite passed 45/45 with `--repeat-each=3`. Lint, TypeScript, and the static build pass. The Docker image builds and serves the app; login and board listing work through it.
 
-**Possible next steps:** column reordering, card due-date reminders, board templates, and in-app notifications for shares and assignments.
+**Possible next steps:** card due-date reminders, board templates, and in-app notifications for shares and assignments.
 

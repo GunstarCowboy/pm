@@ -123,6 +123,9 @@ export const createColumn = (boardId: string, title: string) =>
 export const renameColumn = (boardId: string, columnId: string, title: string) =>
   json<Column>(`/boards/${id(boardId)}/columns/${id(columnId)}`, "PATCH", { title });
 
+export const moveColumn = (boardId: string, columnId: string, position: number) =>
+  json<BoardData>(`/boards/${id(boardId)}/columns/${id(columnId)}/move`, "PATCH", { position });
+
 export const deleteColumn = (boardId: string, columnId: string) =>
   send(`/boards/${id(boardId)}/columns/${id(columnId)}`, "DELETE");
 

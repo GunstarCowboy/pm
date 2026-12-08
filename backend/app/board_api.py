@@ -211,6 +211,10 @@ class CardUpdateRequest(CardFields):
         return self
 
 
+class MoveColumnRequest(RequestModel):
+    position: int = Field(ge=0)
+
+
 class MoveCardRequest(RequestModel):
     column_id: str
     position: int | None = Field(default=None, ge=0)
@@ -743,6 +747,39 @@ def rename_column(
         )
         card_ids = get_card_ids(connection, column_id)
     return ColumnResponse(id=column_id, title=request.title, cardIds=card_ids)
+
+
+@router.patch("/{board_id}/columns/{column_id}/move", response_model=BoardResponse)
+def move_column(
+    board_id: str,
+    column_id: str,
+    request: MoveColumnRequest,
+    user: CurrentUser,
+    connection: Connection,
+) -> BoardResponse:
+    with transaction(connection):
+        require_role(connection, board_id, user.id, EDITORS)
+        column = get_board_column(connection, board_id, column_id)
+        column_ids = [
+            row["id"]
+            for row in connection.execute(
+                "SELECT id FROM columns WHERE board_id = ? ORDER BY position", (board_id,)
+            )
+        ]
+        if request.position >= len(column_ids):
+            raise HTTPException(status_code=422, detail="Position must be within the board.")
+        column_ids.remove(column_id)
+        column_ids.insert(request.position, column_id)
+        # Park above the current maximum first so UNIQUE (board_id, position) always holds.
+        parked = connection.execute(
+            "SELECT MAX(position) + 1 FROM columns WHERE board_id = ?", (board_id,)
+        ).fetchone()[0]
+        for index, item in enumerate(column_ids):
+            connection.execute("UPDATE columns SET position = ? WHERE id = ?", (parked + index, item))
+        for index, item in enumerate(column_ids):
+            connection.execute("UPDATE columns SET position = ? WHERE id = ?", (index, item))
+        log_activity(connection, board_id, user.id, f"moved column “{column['title']}”")
+    return load_board(connection, board_id, user.id)
 
 
 @router.delete("/{board_id}/columns/{column_id}", status_code=204)

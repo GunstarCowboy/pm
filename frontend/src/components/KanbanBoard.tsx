@@ -235,6 +235,9 @@ export const KanbanBoard = ({
         })
     );
 
+  const handleMoveColumn = (columnId: string, position: number) =>
+    runMutation(() => api.moveColumn(board.id, columnId, position), setBoard);
+
   const handleAddColumn = (title: string) =>
     runMutation(
       () => api.createColumn(board.id, title),
@@ -403,6 +406,7 @@ export const KanbanBoard = ({
               key={column.id}
               column={column}
               index={index}
+              columnCount={board.columns.length}
               cards={column.cardIds
                 .filter((cardId) => !visibleCardIds || visibleCardIds.has(cardId))
                 .map((cardId) => board.cards[cardId])}
@@ -412,6 +416,7 @@ export const KanbanBoard = ({
               canDelete={board.columns.length > 1}
               onRename={handleRenameColumn}
               onDelete={handleDeleteColumn}
+              onMove={handleMoveColumn}
               onAddCard={handleAddCard}
               onOpenCard={setOpenCardId}
             />

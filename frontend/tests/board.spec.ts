@@ -150,3 +150,14 @@ test("lists my assigned cards in My work and opens them on their board", async (
   await expect(page.getByRole("dialog", { name: "Card: Mine to do" })).toBeVisible();
   await expect(page.getByLabel("Board title")).toHaveValue("My first board");
 });
+
+test("reorders columns persistently", async ({ page }) => {
+  const titles = () =>
+    page.locator('[data-testid^="column-"]').evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
+  await column(page, "Done").hover();
+  await page.getByRole("button", { name: "Move column Done left" }).click();
+  await expect.poll(titles).toEqual(["Backlog", "Discovery", "In Progress", "Done", "Review"]);
+
+  await page.reload();
+  await expect.poll(titles).toEqual(["Backlog", "Discovery", "In Progress", "Done", "Review"]);
+});

@@ -107,6 +107,27 @@ describe("KanbanBoard", () => {
     expect(screen.queryByText("Align roadmap themes")).not.toBeInTheDocument();
   });
 
+  it("moves columns left and right", async () => {
+    renderBoard();
+    const moved = makeBoard();
+    moved.columns = [moved.columns[1], moved.columns[0], moved.columns[2]];
+    vi.mocked(api.moveColumn).mockResolvedValue(moved);
+
+    await screen.findByTestId("column-col-backlog");
+    expect(screen.getByRole("button", { name: "Move column Backlog left" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Move column Done right" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Move column Backlog right" }));
+
+    expect(api.moveColumn).toHaveBeenCalledWith("board-1", "col-backlog", 1);
+    await waitFor(() =>
+      expect(screen.getAllByTestId(/^column-/).map((el) => el.dataset.testid)).toEqual([
+        "column-col-progress",
+        "column-col-backlog",
+        "column-col-done",
+      ])
+    );
+  });
+
   it("filters cards by search, priority, and assignee", async () => {
     renderBoard();
     const search = await screen.findByPlaceholderText("Search cards");

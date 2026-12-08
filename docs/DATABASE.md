@@ -56,6 +56,7 @@ Boards (`/api/boards`):
 - `GET|PATCH|DELETE /{board_id}`. The board response is `{id, title, description, role, columns: [{id, title, cardIds}], cards: {id: card}, members: [...]}`.
 - `GET|POST /{board_id}/members` (`POST {username, role}`), `PATCH|DELETE /{board_id}/members/{user_id}`.
 - `POST /{board_id}/columns`, `PATCH|DELETE /{board_id}/columns/{column_id}` (a board keeps at least one column).
+- `PATCH /{board_id}/columns/{column_id}/move` `{position}` reorders columns and returns the whole board. The last column is treated as "done" by board stats and My work.
 - `POST /{board_id}/columns/{column_id}/cards`, `PATCH|DELETE /{board_id}/cards/{card_id}`. `PATCH` is partial; `null` clears optional fields.
 - `PATCH /{board_id}/cards/{card_id}/move` `{column_id, position?}` returns the whole board.
 - `GET|POST /{board_id}/cards/{card_id}/comments`, `DELETE .../comments/{comment_id}`.

@@ -230,3 +230,29 @@ async def test_my_cards_lists_open_assigned_cards_across_boards(client, shared_w
     # Losing access to a board removes its cards (and the assignment) from the list.
     await client.delete(f"{BOARD}/members/{eddie}")
     assert [i["card"]["title"] for i in (await editor.get("/api/me/cards")).json()] == ["Personal task"]
+
+
+async def test_reorders_columns(client, shared_with, database_path):
+    response = await client.patch(f"{BOARD}/columns/col-done/move", json={"position": 0})
+    assert response.status_code == 200
+    assert [c["id"] for c in response.json()["columns"]] == [
+        "col-done", "col-backlog", "col-discovery", "col-progress", "col-review"
+    ]
+    state = (await client.patch(f"{BOARD}/columns/col-done/move", json={"position": 4})).json()
+    assert [c["id"] for c in state["columns"]][-1] == "col-done"
+    assert column_cards(state, "col-done") == ["card-7", "card-8"], "cards travel with their column"
+
+    connection = connect_database(database_path)
+    try:
+        positions = [row[0] for row in connection.execute(
+            "SELECT position FROM columns WHERE board_id = 'board-1' ORDER BY position"
+        )]
+    finally:
+        connection.close()
+    assert positions == [0, 1, 2, 3, 4]
+
+    assert (await client.patch(f"{BOARD}/columns/col-done/move", json={"position": 5})).status_code == 422
+    assert (await client.patch(f"{BOARD}/columns/col-done/move", json={"position": -1})).status_code == 422
+    assert (await client.patch(f"{BOARD}/columns/missing/move", json={"position": 0})).status_code == 404
+    viewer = await shared_with("vera", "viewer")
+    assert (await viewer.patch(f"{BOARD}/columns/col-done/move", json={"position": 0})).status_code == 403

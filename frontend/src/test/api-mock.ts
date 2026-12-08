@@ -25,6 +25,7 @@ export const removeMember = vi.fn();
 export const createColumn = vi.fn();
 export const renameColumn = vi.fn();
 export const deleteColumn = vi.fn();
+export const moveColumn = vi.fn();
 export const createCard = vi.fn();
 export const updateCard = vi.fn();
 export const deleteCard = vi.fn();
