@@ -2,7 +2,7 @@
 
 ## Status
 
-Schema version 3 (v2 added accounts and sharing in Part 11; v3 added notifications). Version 1 (one board per user, Part 6) is described by the historical snapshot in [database-schema.json](./database-schema.json).
+Schema version 5 (v2 added accounts and sharing in Part 11; v3 added notifications; v4 added card review/done times; v5 added card move history). Version 1 (one board per user, Part 6) is described by the historical snapshot in [database-schema.json](./database-schema.json).
 
 ## Storage
 
@@ -15,7 +15,8 @@ SQLite at `DATABASE_PATH` (default `data/kanban.sqlite3`; `/data/kanban.sqlite3`
 - **boards**: `id`, `title`, `description`, `created_at`, `updated_at` (bumped by every logged change).
 - **board_members**: `(board_id, user_id)` primary key, `role` in `owner | editor | viewer`. Each board has exactly one owner, enforced by the API.
 - **columns**: `id`, `board_id`, `position`, `title`; unique `(board_id, position)`. Positions may have gaps after deletes; order is by position.
-- **cards**: `id`, `column_id`, `position`, `title`, `details`, `priority` (`low | medium | high | urgent` or null), `due_date` (ISO date or null), `assignee_id` (a board member or null), `labels` (JSON array text), timestamps; unique `(column_id, position)`. Card order is always written through `save_order`.
+- **cards**: `id`, `column_id`, `position`, `title`, `details`, `priority` (`low | medium | high | urgent` or null), `due_date` (ISO date or null), `assignee_id` (a board member or null), `labels` (JSON array text), `review_at` / `done_at` (when the card last entered the board's second-to-last / last column; entering review clears `done_at`, entering an earlier column clears both), timestamps; unique `(column_id, position)`. Card order is always written through `save_order`.
+- **card_moves**: autoincrement `id`, `card_id`, `from_column_id` (null when the card was created), `to_column_id`, `user_id` (who made the change), `moved_at`. Written by `enter_column` in `board_api.py` on every card creation and column change (REST or AI); column and user references are set null on delete. History starts at v5, so older cards have none.
 - **comments**: `id`, `card_id`, `user_id`, `body`, `created_at`.
 - **notifications**: autoincrement `id`, `user_id` (recipient), `actor_id`, `board_id`, `card_id` (set null if the card is deleted), `message`, `created_at`, `read_at`. Created for shares, role changes, card assignments (REST or AI), and comments on a card assigned to you. Nobody is notified of their own actions.
 - **activity**: autoincrement `id`, `board_id`, `user_id` (nullable), `message`, `created_at`.
@@ -63,6 +64,7 @@ Boards (`/api/boards`):
 - `PATCH /{board_id}/cards/{card_id}/move` `{column_id, position?}` returns the whole board.
 - `GET|POST /{board_id}/cards/{card_id}/comments`, `DELETE .../comments/{comment_id}`.
 - `GET /{board_id}/activity?limit=` (newest first, max 200).
+- `GET /{board_id}/reports?days=90` (7-365) returns every board report in one response; any member may read it. See `backend/app/reports.py`.
 - `GET|POST /{board_id}/chat` reads or extends the caller's private AI conversation for the board.
 
 Invalid input returns 422, unknown IDs 404.

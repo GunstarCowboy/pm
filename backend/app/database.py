@@ -274,7 +274,36 @@ def migrate_v3(connection: sqlite3.Connection) -> None:
     connection.execute("CREATE INDEX notifications_user ON notifications (user_id, id)")
 
 
-MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (migrate_v1, migrate_v2, migrate_v3)
+def migrate_v4(connection: sqlite3.Connection) -> None:
+    """When a card last entered the review (second-to-last) and done (last) columns."""
+    connection.execute("ALTER TABLE cards ADD COLUMN review_at TEXT")
+    connection.execute("ALTER TABLE cards ADD COLUMN done_at TEXT")
+
+
+def migrate_v5(connection: sqlite3.Connection) -> None:
+    """History of card column changes, for flow reports. Creating a card counts as a move."""
+    connection.execute(
+        """
+        CREATE TABLE card_moves (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+            from_column_id TEXT REFERENCES columns(id) ON DELETE SET NULL,
+            to_column_id TEXT REFERENCES columns(id) ON DELETE SET NULL,
+            user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+            moved_at TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute("CREATE INDEX card_moves_card ON card_moves (card_id, id)")
+
+
+MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
+    migrate_v1,
+    migrate_v2,
+    migrate_v3,
+    migrate_v4,
+    migrate_v5,
+)
 SCHEMA_VERSION = len(MIGRATIONS)
 
 

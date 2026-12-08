@@ -163,6 +163,39 @@ async def test_moves_and_reorders_cards(client):
     ).status_code == 422
 
 
+async def test_stamps_review_and_done_times(client):
+    def stages(state, card_id):
+        card = state["cards"][card_id]
+        return card["review_at"], card["done_at"]
+
+    state = await board(client)
+    assert stages(state, "card-1") == (None, None)
+
+    state = (await client.patch(f"{BOARD}/cards/card-1/move", json={"column_id": "col-review"})).json()
+    review_at, done_at = stages(state, "card-1")
+    assert review_at and done_at is None
+
+    # Reordering within a column keeps the stamp.
+    state = (await client.patch(f"{BOARD}/cards/card-1/move", json={"column_id": "col-review", "position": 0})).json()
+    assert stages(state, "card-1") == (review_at, None)
+
+    state = (await client.patch(f"{BOARD}/cards/card-1/move", json={"column_id": "col-done"})).json()
+    assert stages(state, "card-1")[0] == review_at and stages(state, "card-1")[1]
+
+    state = (await client.patch(f"{BOARD}/cards/card-1/move", json={"column_id": "col-review"})).json()
+    assert stages(state, "card-1")[1] is None
+
+    state = (await client.patch(f"{BOARD}/cards/card-1/move", json={"column_id": "col-progress"})).json()
+    assert stages(state, "card-1") == (None, None)
+
+    # Cards created in the last column are done immediately; stages follow column order, not titles.
+    created = (await client.post(f"{BOARD}/columns/col-done/cards", json={"title": "Shipped"})).json()
+    assert created["review_at"] is None and created["done_at"]
+    await client.patch(f"{BOARD}/columns/col-done/move", json={"position": 0})
+    state = (await client.patch(f"{BOARD}/cards/card-1/move", json={"column_id": "col-review"})).json()
+    assert stages(state, "card-1")[1]
+
+
 async def test_board_mutations_persist_after_database_reinitialization(client, database_path):
     await client.patch(f"{BOARD}/columns/col-backlog", json={"title": "Queue"})
     created = (await client.post(f"{BOARD}/columns/col-backlog/cards", json={"title": "Persisted"})).json()

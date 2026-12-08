@@ -12,6 +12,8 @@ export const makeCard = (id: string, title: string, overrides: Partial<Card> = {
   assignee_id: null,
   labels: [],
   comment_count: 0,
+  review_at: null,
+  done_at: null,
   created_at: "2026-12-01T10:00:00Z",
   updated_at: "2026-12-01T10:00:00Z",
   ...overrides,

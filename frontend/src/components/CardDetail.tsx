@@ -101,6 +101,8 @@ export const CardDetail = ({
           />
           <p className="mt-0.5 text-xs text-muted">
             Created {formatRelativeTime(card.created_at)} · Updated {formatRelativeTime(card.updated_at)}
+            {card.review_at && ` · In review ${new Date(card.review_at).toLocaleString()}`}
+            {card.done_at && ` · Done ${new Date(card.done_at).toLocaleString()}`}
           </p>
         </div>
         <button type="button" onClick={onClose} className="btn-ghost !p-1.5" aria-label="Close">

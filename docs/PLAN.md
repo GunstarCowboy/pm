@@ -157,8 +157,9 @@
 - [x] Notifications (bell with unread badge) for shares, role changes, assignments, and comments on your cards.
 - [x] "My work" view: open cards assigned to you across all boards, grouped by due date, linking back to the card.
 - [x] Modern UI revamp (see Current UI Design Decisions) with search/priority/assignee filters and board stats.
+- [x] Periodic refresh: the board, boards sidebar, My work, and notifications re-fetch every minute while the tab is visible, without overwriting in-progress saves or drags.
 
-**Tests:** Backend: 76 pytest tests across auth, boards/sharing, cards/comments, database migrations, and AI (99% line coverage with `--cov=app`). Frontend: 67 Vitest tests (about 96% of component lines) and 17 independent Playwright tests covering auth, board editing, column reordering, drag-and-drop with rollback, My work, and a two-browser sharing flow.
+**Tests:** Backend: 76 pytest tests across auth, boards/sharing, cards/comments, database migrations, and AI (99% line coverage with `--cov=app`). Frontend: 73 Vitest tests (about 96% of component lines, including the periodic refresh and its stale-result guard) and 17 independent Playwright tests covering auth, board editing, column reordering, drag-and-drop with rollback, My work, and a two-browser sharing flow.
 
 **Latest verification (2026-12-08):** All suites pass (an earlier 15-test Playwright run also passed 45/45 with `--repeat-each=3`). Desktop and 390px mobile layouts were checked by screenshot. Lint, TypeScript, and the static build pass. The Docker image builds and serves the app; login and board listing work through it.
 

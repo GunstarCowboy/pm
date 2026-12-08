@@ -45,6 +45,7 @@ export const SparkIcon = icon(
   <path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6" />
 );
 export const ActivityIcon = icon(<path d="M3 12h4l3-8 4 16 3-8h4" />);
+export const ChartIcon = icon(<path d="M4 20h16M7 16v-5m5 5V7m5 9v-8" />);
 export const CalendarIcon = icon(
   <>
     <rect x="3.5" y="5" width="17" height="15" rx="2.5" />

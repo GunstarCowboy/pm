@@ -3,6 +3,7 @@ import type {
   AppNotification,
   AssignedCard,
   BoardData,
+  BoardReports,
   BoardSummary,
   Card,
   Column,
@@ -179,6 +180,9 @@ export const deleteComment = (boardId: string, cardId: string, commentId: string
 
 export const listActivity = (boardId: string) =>
   json<Activity[]>(`/boards/${id(boardId)}/activity`);
+
+export const getReports = (boardId: string, days: number) =>
+  json<BoardReports>(`/boards/${id(boardId)}/reports?days=${days}`);
 
 // ---- AI chat ----
 

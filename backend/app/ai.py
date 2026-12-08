@@ -319,6 +319,7 @@ def apply_board_update(
                     card["column_id"],
                     operation.column_id,
                     operation.position,
+                    actor_id,
                 )
             case DeleteCardAction():
                 card = get_board_card(connection, board_id, operation.card_id, status=422)

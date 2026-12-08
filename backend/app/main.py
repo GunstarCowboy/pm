@@ -11,6 +11,7 @@ from app.auth import router as auth_router
 from app.board_api import me_router
 from app.board_api import router as board_router
 from app.database import initialize_database
+from app.reports import router as reports_router
 
 
 @asynccontextmanager
@@ -41,6 +42,7 @@ def health() -> dict[str, str]:
 
 app.include_router(auth_router)
 app.include_router(board_router)
+app.include_router(reports_router)
 app.include_router(me_router)
 app.include_router(ai_router)
 

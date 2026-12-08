@@ -21,7 +21,7 @@
 - `src/components/NotificationBell.tsx` sits in the sidebar header; opening it marks notifications read, and clicking one opens its board and card. `src/test/setup.ts` gives it a default empty mock response.
 - `src/components/ShareDialog.tsx`, `ActivityDrawer.tsx`, and `BoardChat.tsx` handle sharing, the activity feed, and the AI assistant.
 - `src/components/ui.tsx` contains icons, `Avatar`, `PriorityBadge`, `Modal`, `Drawer`, and `ErrorText`.
-- `src/lib/api.ts` wraps every backend endpoint; `src/lib/errors.ts` holds `ApiError`/`errorMessage`; `src/lib/kanban.ts` holds types, filters, date helpers, and `moveCard`.
+- `src/lib/api.ts` wraps every backend endpoint; `src/lib/errors.ts` holds `ApiError`/`errorMessage`; `src/lib/kanban.ts` holds types, filters, date helpers, and `moveCard`; `src/lib/usePeriodicRefresh.ts` runs a callback once a minute while the tab is visible.
 - `src/test/` holds the Vitest setup, fixtures, and `api-mock.ts`. `tests/` holds the Playwright specs and helpers.
 
 ## Behavior
@@ -30,6 +30,7 @@
 - Viewers get a read-only board but can comment. Editors can change everything except sharing. Owners also manage members and can delete the board.
 - Card changes made in the card dialog save per field. Saves are queued in order; drag moves are optimistic and roll back on failure.
 - The assistant drawer is only shown to editors and owners; its responses replace the board state.
+- The board, boards sidebar, My work, and notification bell refresh every minute so other users' changes appear without a reload. The board skips a refresh while a save, drag, or chat reply is in progress, and drops the result if a save started meanwhile. Open card dialogs and column title inputs keep the text being typed; columns are keyed by `id:title` so remote renames show.
 
 ## Commands
 

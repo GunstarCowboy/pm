@@ -43,6 +43,18 @@ describe("CardDetail", () => {
     expect(await screen.findByText("Comments")).toBeInTheDocument();
   });
 
+  it("shows when the card entered review and done", async () => {
+    vi.mocked(api.listComments).mockResolvedValue([]);
+    const board = makeBoard();
+    board.cards["card-1"].review_at = "2026-12-02T09:00:00Z";
+    board.cards["card-1"].done_at = "2026-12-03T15:30:00Z";
+    renderDetail(board);
+    const stamps = screen.getByText(/In review/);
+    expect(stamps).toHaveTextContent(`In review ${new Date("2026-12-02T09:00:00Z").toLocaleString()}`);
+    expect(stamps).toHaveTextContent(`Done ${new Date("2026-12-03T15:30:00Z").toLocaleString()}`);
+    expect(await screen.findByText("Comments")).toBeInTheDocument();
+  });
+
   it("saves the title on Enter and ignores blank titles", async () => {
     vi.mocked(api.listComments).mockResolvedValue([]);
     const handlers = renderDetail();

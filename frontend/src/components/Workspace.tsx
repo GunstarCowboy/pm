@@ -18,6 +18,7 @@ import {
   SettingsIcon,
 } from "@/components/ui";
 import { createBoard, errorMessage, listBoards, updateProfile } from "@/lib/api";
+import { usePeriodicRefresh } from "@/lib/usePeriodicRefresh";
 import type { BoardSummary, User } from "@/lib/kanban";
 
 const LAST_BOARD_KEY = "kanban-studio:last-board";
@@ -60,6 +61,8 @@ export const Workspace = ({ user, onUserChange, onSignOut }: WorkspaceProps) => 
   useEffect(() => {
     listBoards().then(applyBoards, showError);
   }, [applyBoards]);
+
+  usePeriodicRefresh(() => void listBoards().then(applyBoards, () => undefined));
 
   const selectBoard = (boardId: string, cardId: string | null = null) => {
     setView("board");

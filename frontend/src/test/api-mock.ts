@@ -36,5 +36,6 @@ export const listComments = vi.fn();
 export const addComment = vi.fn();
 export const deleteComment = vi.fn();
 export const listActivity = vi.fn();
+export const getReports = vi.fn();
 export const getChatMessages = vi.fn();
 export const chatWithBoard = vi.fn();

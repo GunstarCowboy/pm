@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KanbanBoard } from "@/components/KanbanBoard";
 import * as api from "@/lib/api";
 import type { BoardData, Card } from "@/lib/kanban";
@@ -22,6 +22,10 @@ describe("KanbanBoard", () => {
     vi.mocked(api.listComments).mockResolvedValue([]);
     vi.mocked(api.getChatMessages).mockResolvedValue([]);
     vi.mocked(api.listActivity).mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("renders columns, cards, and card metadata from the API", async () => {
@@ -267,5 +271,36 @@ describe("KanbanBoard", () => {
     );
     await waitFor(() => expect(screen.getByRole("main")).toHaveAttribute("aria-busy", "false"));
     expect(within(column("col-backlog")).getByText("urgent")).toBeInTheDocument();
+  });
+
+  it("refreshes the board every minute", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    renderBoard();
+    await screen.findByLabelText("Board title");
+    const board = makeBoard();
+    board.columns[0] = { ...board.columns[0], title: "Queue" };
+    vi.mocked(api.getBoard).mockResolvedValue(board);
+
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+
+    expect(within(column("col-backlog")).getByLabelText("Column title")).toHaveValue("Queue");
+  });
+
+  it("discards a refresh that a save overtook", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderBoard();
+    const backlog = await screen.findByTestId("column-col-backlog");
+    let finishRefresh!: (board: BoardData) => void;
+    vi.mocked(api.getBoard).mockReturnValue(new Promise((resolve) => (finishRefresh = resolve)));
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+
+    vi.mocked(api.createCard).mockResolvedValue(makeCard("card-new", "Write tests"));
+    await user.click(within(backlog).getByRole("button", { name: "Add a card" }));
+    await user.type(within(backlog).getByPlaceholderText("Card title"), "Write tests{Enter}");
+    expect(await within(backlog).findByText("Write tests")).toBeInTheDocument();
+
+    await act(async () => finishRefresh(makeBoard()));
+    expect(within(backlog).getByText("Write tests")).toBeInTheDocument();
   });
 });

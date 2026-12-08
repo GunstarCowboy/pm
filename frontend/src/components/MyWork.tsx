@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import clsx from "clsx";
 import { CalendarIcon, ErrorText, PriorityBadge } from "@/components/ui";
 import { errorMessage, listMyCards } from "@/lib/api";
+import { usePeriodicRefresh } from "@/lib/usePeriodicRefresh";
 import { dueStatus, formatDueDate, type AssignedCard, type DueStatus } from "@/lib/kanban";
 
 type Group = DueStatus | "none";
@@ -33,6 +34,8 @@ export const MyWork = ({ onOpenCard }: MyWorkProps) => {
       setError(errorMessage(cause, "Unable to load your work."))
     );
   }, []);
+
+  usePeriodicRefresh(() => void listMyCards().then(setItems, () => undefined));
 
   return (
     <main className="scrollbar-thin flex-1 overflow-y-auto">

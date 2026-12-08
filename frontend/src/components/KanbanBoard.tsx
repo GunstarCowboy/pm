@@ -21,12 +21,14 @@ import {
 } from "@dnd-kit/core";
 import { ActivityDrawer } from "@/components/ActivityDrawer";
 import { BoardChat } from "@/components/BoardChat";
+import { BoardReports } from "@/components/BoardReports";
 import { CardDetail } from "@/components/CardDetail";
 import { KanbanCardPreview } from "@/components/KanbanCard";
 import { KanbanColumn } from "@/components/KanbanColumn";
 import { ShareDialog } from "@/components/ShareDialog";
 import {
   ActivityIcon,
+  ChartIcon,
   Avatar,
   CloseIcon,
   ErrorText,
@@ -36,6 +38,7 @@ import {
   SparkIcon,
 } from "@/components/ui";
 import * as api from "@/lib/api";
+import { usePeriodicRefresh } from "@/lib/usePeriodicRefresh";
 import {
   PRIORITIES,
   canEdit,
@@ -59,7 +62,7 @@ type KanbanBoardProps = {
   initialCardId?: string | null;
 };
 
-type Panel = "chat" | "activity" | "share" | null;
+type Panel = "chat" | "activity" | "reports" | "share" | null;
 
 export const KanbanBoard = ({
   boardId,
@@ -98,6 +101,23 @@ export const KanbanBoard = ({
   useEffect(() => {
     void loadBoard();
   }, [loadBoard]);
+
+  // Pick up other people's changes. Skipped while the user is changing the
+  // board, and discarded if a save started meanwhile so it cannot be undone.
+  usePeriodicRefresh(() => {
+    if (!board || pendingRef.current > 0 || activeCardId || isChatSending) {
+      return;
+    }
+    const queue = queueRef.current;
+    api.getBoard(boardId).then(
+      (next) => {
+        if (queueRef.current === queue) {
+          setBoard(next);
+        }
+      },
+      () => undefined // Try again on the next tick.
+    );
+  });
 
   /**
    * Saves run one after another in the order they were requested, so quick
@@ -320,6 +340,9 @@ export const KanbanBoard = ({
             <button type="button" className="btn-secondary" onClick={() => setPanel("activity")}>
               <ActivityIcon /> <span className="max-sm:sr-only">Activity</span>
             </button>
+            <button type="button" className="btn-secondary" onClick={() => setPanel("reports")}>
+              <ChartIcon /> <span className="max-sm:sr-only">Reports</span>
+            </button>
             {editable && (
               <button type="button" className="btn-primary" onClick={() => setPanel("chat")}>
                 <SparkIcon /> <span className="max-sm:sr-only">Assistant</span>
@@ -403,7 +426,7 @@ export const KanbanBoard = ({
         <section className="scrollbar-thin flex min-h-0 flex-1 gap-4 overflow-x-auto p-5 md:px-8">
           {board.columns.map((column, index) => (
             <KanbanColumn
-              key={column.id}
+              key={`${column.id}:${column.title}`}
               column={column}
               index={index}
               columnCount={board.columns.length}
@@ -467,6 +490,16 @@ export const KanbanBoard = ({
         />
       )}
       {panel === "activity" && <ActivityDrawer boardId={board.id} onClose={() => setPanel(null)} />}
+      {panel === "reports" && (
+        <BoardReports
+          boardId={board.id}
+          onClose={() => setPanel(null)}
+          onOpenCard={(cardId) => {
+            setPanel(null);
+            setOpenCardId(cardId);
+          }}
+        />
+      )}
       {panel === "share" && (
         <ShareDialog
           board={board}

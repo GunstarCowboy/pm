@@ -18,6 +18,8 @@ export type Card = {
   assignee_id: string | null;
   labels: string[];
   comment_count: number;
+  review_at: string | null;
+  done_at: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -239,4 +241,65 @@ export const moveCard = (
     }
     return column;
   });
+};
+
+// ---- Reports (GET /api/boards/{id}/reports) ----
+
+export type ReportCard = {
+  id: string;
+  title: string;
+  column_title: string;
+  assignee_id: string | null;
+  priority: Priority | null;
+  due_date: string | null;
+  days: number | null;
+};
+
+export type Durations = { count: number; median_days: number | null; p85_days: number | null };
+export type GroupDuration = { key: string; user: User | null; count: number; median_days: number | null };
+export type UserCount = { user: User | null; count: number };
+
+export type BoardReports = {
+  generated_at: string;
+  days: number;
+  since: string;
+  review_column_id: string | null;
+  done_column_id: string;
+  snapshot: {
+    total: number;
+    open: number;
+    done: number;
+    columns: { id: string; title: string; count: number }[];
+    open_by_priority: Record<Priority | "none", number>;
+  };
+  workload: { user: User | null; open: number; high_priority: number; overdue: number }[];
+  due: {
+    overdue: number;
+    due_this_week: number;
+    later: number;
+    no_date: number;
+    overdue_cards: ReportCard[];
+  };
+  throughput: { week_start: string; count: number }[];
+  cycle_time: {
+    completed: number;
+    missing_done_time: number;
+    lead: Durations;
+    review: Durations;
+    by_priority: GroupDuration[];
+    by_assignee: GroupDuration[];
+  };
+  review_queue: ReportCard[];
+  aging: { buckets: { label: string; count: number }[]; stale: ReportCard[] };
+  labels: { label: string; open: number; done: number; median_cycle_days: number | null }[];
+  collaboration: {
+    activity: UserCount[];
+    most_discussed: { id: string; title: string; comments: number }[];
+  };
+  flow: {
+    time_in_column: { id: string; title: string; stays: number; average_days: number | null }[];
+    reopened: number;
+    completed_by: UserCount[];
+    cumulative: { date: string; counts: number[] }[];
+  };
 };

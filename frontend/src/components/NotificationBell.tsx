@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { Avatar, BellIcon, ErrorText } from "@/components/ui";
 import { errorMessage, listNotifications, markNotificationsRead } from "@/lib/api";
+import { usePeriodicRefresh } from "@/lib/usePeriodicRefresh";
 import { formatRelativeTime, type AppNotification } from "@/lib/kanban";
 
 type NotificationBellProps = {
@@ -18,7 +19,7 @@ export const NotificationBell = ({ onOpen }: NotificationBellProps) => {
   const [error, setError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  const loadNotifications = () =>
     listNotifications().then(
       (data) => {
         setItems(data.items);
@@ -26,7 +27,12 @@ export const NotificationBell = ({ onOpen }: NotificationBellProps) => {
       },
       () => undefined // The badge is optional; errors show when the panel opens.
     );
+
+  useEffect(() => {
+    void loadNotifications();
   }, []);
+
+  usePeriodicRefresh(() => void loadNotifications());
 
   useEffect(() => {
     if (!isOpen) return;

@@ -70,6 +70,8 @@ class CardResponse(BaseModel):
     assignee_id: str | None = None
     labels: list[str] = []
     comment_count: int = 0
+    review_at: str | None = None
+    done_at: str | None = None
     created_at: str
     updated_at: str
 
@@ -374,6 +376,8 @@ def row_to_card(row: sqlite3.Row) -> CardResponse:
         assignee_id=row["assignee_id"],
         labels=json.loads(row["labels"]),
         comment_count=row["comment_count"],
+        review_at=row["review_at"],
+        done_at=row["done_at"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
@@ -501,6 +505,45 @@ def to_column_value(field: str, value):
     return value
 
 
+def enter_column(
+    connection: sqlite3.Connection,
+    card_id: str,
+    from_column_id: str | None,
+    to_column_id: str,
+    actor_id: str | None,
+) -> None:
+    """Record a card entering a column (from None when created) and stamp its stage.
+
+    review_at / done_at are set on entering the board's second-to-last / last
+    column. Entering review clears done_at; entering an earlier column clears both.
+    """
+    now = utc_now()
+    connection.execute(
+        """
+        INSERT INTO card_moves (card_id, from_column_id, to_column_id, user_id, moved_at)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (card_id, from_column_id, to_column_id, actor_id, now),
+    )
+    later_columns = connection.execute(
+        """
+        SELECT COUNT(*) FROM columns AS other JOIN columns AS target ON other.board_id = target.board_id
+        WHERE target.id = ? AND other.position > target.position
+        """,
+        (to_column_id,),
+    ).fetchone()[0]
+    if later_columns == 0:
+        connection.execute("UPDATE cards SET done_at = ? WHERE id = ?", (now, card_id))
+    elif later_columns == 1:
+        connection.execute(
+            "UPDATE cards SET review_at = ?, done_at = NULL WHERE id = ?", (now, card_id)
+        )
+    else:
+        connection.execute(
+            "UPDATE cards SET review_at = NULL, done_at = NULL WHERE id = ?", (card_id,)
+        )
+
+
 def insert_card(
     connection: sqlite3.Connection,
     board_id: str,
@@ -541,6 +584,7 @@ def insert_card(
     )
     card_ids.insert(position, card_id)
     save_order(connection, column_id, card_ids)
+    enter_column(connection, card_id, None, column_id, actor_id)
     card = load_card(connection, card_id)
     notify_assignment(connection, board_id, card, actor_id)
     return card
@@ -588,6 +632,7 @@ def relocate_card(
     source_column_id: str,
     target_column_id: str,
     position: int | None,
+    actor_id: str | None = None,
 ) -> None:
     source_ids = get_card_ids(connection, source_column_id)
     source_ids.remove(card_id)
@@ -599,6 +644,7 @@ def relocate_card(
     save_order(connection, target_column_id, destination_ids)
     if source_column_id != target_column_id:
         save_order(connection, source_column_id, source_ids)
+        enter_column(connection, card_id, source_column_id, target_column_id, actor_id)
     connection.execute(
         "UPDATE cards SET updated_at = ? WHERE id = ?", (utc_now(), card_id)
     )
@@ -963,7 +1009,9 @@ def move_card(
         require_role(connection, board_id, user.id, EDITORS)
         card = get_board_card(connection, board_id, card_id)
         target = get_board_column(connection, board_id, request.column_id)
-        relocate_card(connection, card_id, card["column_id"], target["id"], request.position)
+        relocate_card(
+            connection, card_id, card["column_id"], target["id"], request.position, user.id
+        )
         if card["column_id"] != target["id"]:
             log_activity(connection, board_id, user.id, f"moved “{card['title']}” to {target['title']}")
     return load_board(connection, board_id, user.id)

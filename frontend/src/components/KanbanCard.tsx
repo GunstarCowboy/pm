@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Avatar, CalendarIcon, ChatIcon, PriorityBadge } from "@/components/ui";
-import { dueStatus, formatDueDate, type Card, type Member } from "@/lib/kanban";
+import { dueStatus, formatDueDate, formatRelativeTime, type Card, type Member } from "@/lib/kanban";
 
 const DUE_STYLES = {
   overdue: "bg-rose-50 text-rose-700",
@@ -30,6 +30,21 @@ const CardBody = ({ card, assignee }: { card: Card; assignee?: Member }) => {
       <h3 className="text-sm font-medium leading-snug text-ink">{card.title}</h3>
       {card.details && (
         <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted">{card.details}</p>
+      )}
+      {(card.review_at || card.done_at) && (
+        <p className="mt-2 text-[11px] text-muted">
+          {card.review_at && (
+            <span title={new Date(card.review_at).toLocaleString()}>
+              Review {formatRelativeTime(card.review_at)}
+            </span>
+          )}
+          {card.review_at && card.done_at && " · "}
+          {card.done_at && (
+            <span title={new Date(card.done_at).toLocaleString()}>
+              Done {formatRelativeTime(card.done_at)}
+            </span>
+          )}
+        </p>
       )}
       {hasFooter && (
         <div className="mt-3 flex items-center gap-1.5">
