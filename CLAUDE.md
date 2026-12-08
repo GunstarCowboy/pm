@@ -40,5 +40,6 @@ Docker: `scripts/start.sh` / `scripts/stop.sh` (or `.ps1`) build the `pm-mvp` im
   - It sends the full board JSON in the system prompt, plus the last 20 stored messages, to `claude-sonnet-5-5`.
   - The response uses structured output: a JSON schema generated from the Pydantic `AIResponse` model, passed in `output_config.format`.
   - It applies the returned create/edit/move/delete actions in one transaction and rolls them all back if any card or column ID is invalid. The endpoint returns `{response, board}`.
+  - A reply is limited to 20 operations, and the system prompt tells the model so. `parse_ai_response` checks `stop_reason` before parsing: `refusal` returns 422 and `max_tokens` returns 502.
   - The Anthropic API rejects `maxItems` and `minimum` in the schema. Enforce limits with Pydantic validators, not `Field` constraints that emit those keywords.
 - `.env` is loaded from the repo root by `ai.py`. Tests mock `app.ai.AsyncAnthropic` with monkeypatch.

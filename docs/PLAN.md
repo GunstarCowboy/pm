@@ -32,7 +32,7 @@
 - [x] Create the backend FastAPI application structure and Python dependencies managed by `uv`.
 - [x] Add Docker build and run configuration.
 - [x] Add Linux, macOS, and Windows start/stop scripts.
-- [x] Add a FastAPI health or hello-world endpoint.
+- [x] Add a FastAPI health or hello-world endpoint. (`/api/hello` was removed on 2026-12-08 as leftover scaffolding; see `CODE-REVIEW.md` issue 11.)
 - [x] Configure FastAPI to serve a temporary static success page at `/`.
 - [x] Add environment loading for `ANTHROPIC_API_KEY` and local configuration.
 - [x] Add backend test configuration and initial tests.
