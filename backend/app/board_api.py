@@ -1,19 +1,57 @@
 from __future__ import annotations
 
+import json
 import sqlite3
-from collections.abc import Iterator
+from datetime import date
+from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.database import connect_database, transaction, utc_now
+from app.auth import Connection, CurrentUser, User, create_board
+from app.database import transaction, utc_now
 
-router = APIRouter(prefix="/api/users/{user_id}/board", tags=["board"])
+router = APIRouter(prefix="/api/boards", tags=["boards"])
+
+Role = Literal["owner", "editor", "viewer"]
+Priority = Literal["low", "medium", "high", "urgent"]
+EDITORS: tuple[Role, ...] = ("owner", "editor")
+MAX_LABELS = 10
+MAX_LABEL_LENGTH = 24
 
 
 class RequestModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+def clean_title(value: str, what: str = "Title") -> str:
+    value = value.strip()
+    if not value:
+        raise ValueError(f"{what} cannot be blank.")
+    if len(value) > 200:
+        raise ValueError(f"{what} must be at most 200 characters.")
+    return value
+
+
+def clean_labels(labels: list[str]) -> list[str]:
+    cleaned: list[str] = []
+    for label in labels:
+        label = label.strip()
+        if not label or len(label) > MAX_LABEL_LENGTH:
+            raise ValueError(f"Labels must be 1-{MAX_LABEL_LENGTH} characters.")
+        if label.lower() not in (existing.lower() for existing in cleaned):
+            cleaned.append(label)
+    if len(cleaned) > MAX_LABELS:
+        raise ValueError(f"A card can have at most {MAX_LABELS} labels.")
+    return cleaned
+
+
+# ---- Response models ----
+
+
+class Member(User):
+    role: Role
 
 
 class ColumnResponse(BaseModel):
@@ -26,58 +64,141 @@ class CardResponse(BaseModel):
     id: str
     title: str
     details: str
+    priority: Priority | None = None
+    due_date: str | None = None
+    assignee_id: str | None = None
+    labels: list[str] = []
+    comment_count: int = 0
+    created_at: str
+    updated_at: str
 
 
 class BoardResponse(BaseModel):
     id: str
     title: str
+    description: str
+    role: Role
     columns: list[ColumnResponse]
     cards: dict[str, CardResponse]
+    members: list[Member]
 
 
-class ColumnRenameRequest(RequestModel):
+class BoardSummary(BaseModel):
+    id: str
     title: str
+    description: str
+    role: Role
+    owner: User
+    member_count: int
+    card_count: int
+    done_count: int
+    updated_at: str
+
+
+class CommentResponse(BaseModel):
+    id: str
+    card_id: str
+    author: User
+    body: str
+    created_at: str
+
+
+class ActivityResponse(BaseModel):
+    id: int
+    user: User | None
+    message: str
+    created_at: str
+
+
+# ---- Request models ----
+
+
+class BoardCreateRequest(RequestModel):
+    title: str
+    description: str = ""
 
     @field_validator("title")
     @classmethod
-    def title_must_not_be_blank(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("Column title cannot be blank.")
-        return value
+    def valid_title(cls, value: str) -> str:
+        return clean_title(value, "Board title")
 
-
-class CardCreateRequest(RequestModel):
-    title: str
-    details: str = ""
-
-    @field_validator("title")
+    @field_validator("description")
     @classmethod
-    def title_must_not_be_blank(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("Card title cannot be blank.")
-        return value
+    def strip_description(cls, value: str) -> str:
+        return value.strip()
 
 
-class CardUpdateRequest(RequestModel):
+class BoardUpdateRequest(RequestModel):
     title: str | None = None
-    details: str | None = None
+    description: str | None = None
 
     @field_validator("title")
     @classmethod
-    def title_must_not_be_blank(cls, value: str | None) -> str | None:
-        if value is None:
-            return value
-        value = value.strip()
-        if not value:
-            raise ValueError("Card title cannot be blank.")
-        return value
+    def valid_title(cls, value: str | None) -> str | None:
+        return None if value is None else clean_title(value, "Board title")
+
+    @field_validator("description")
+    @classmethod
+    def strip_description(cls, value: str | None) -> str | None:
+        return None if value is None else value.strip()
+
+
+class MemberAddRequest(RequestModel):
+    username: str
+    role: Literal["editor", "viewer"] = "editor"
+
+
+class MemberUpdateRequest(RequestModel):
+    role: Literal["editor", "viewer"]
+
+
+class ColumnRequest(RequestModel):
+    title: str
+
+    @field_validator("title")
+    @classmethod
+    def valid_title(cls, value: str) -> str:
+        return clean_title(value, "Column title")
+
+
+class CardFields(RequestModel):
+    """Optional card attributes shared by create and update requests."""
+
+    details: str | None = None
+    priority: Priority | None = None
+    due_date: date | None = None
+    assignee_id: str | None = None
+    labels: list[str] | None = None
+
+    @field_validator("labels")
+    @classmethod
+    def valid_labels(cls, value: list[str] | None) -> list[str] | None:
+        return None if value is None else clean_labels(value)
+
+
+class CardCreateRequest(CardFields):
+    title: str
+
+    @field_validator("title")
+    @classmethod
+    def valid_title(cls, value: str) -> str:
+        return clean_title(value, "Card title")
+
+
+class CardUpdateRequest(CardFields):
+    title: str | None = None
+
+    @field_validator("title")
+    @classmethod
+    def valid_title(cls, value: str | None) -> str | None:
+        return None if value is None else clean_title(value, "Card title")
 
     @model_validator(mode="after")
     def require_an_update(self) -> CardUpdateRequest:
-        if self.title is None and self.details is None:
-            raise ValueError("Provide a title or details update.")
+        if not self.model_fields_set:
+            raise ValueError("Provide at least one field to update.")
+        if "title" in self.model_fields_set and self.title is None:
+            raise ValueError("Card title cannot be blank.")
         return self
 
 
@@ -86,97 +207,171 @@ class MoveCardRequest(RequestModel):
     position: int | None = Field(default=None, ge=0)
 
 
-def get_connection() -> Iterator[sqlite3.Connection]:
-    connection = connect_database()
-    try:
-        yield connection
-    finally:
-        connection.close()
+class CommentRequest(RequestModel):
+    body: str
+
+    @field_validator("body")
+    @classmethod
+    def valid_body(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Comment cannot be blank.")
+        if len(value) > 4000:
+            raise ValueError("Comment must be at most 4000 characters.")
+        return value
 
 
-def get_user_board(
-    connection: sqlite3.Connection, user_id: str
-) -> sqlite3.Row:
-    board = connection.execute(
-        "SELECT id, title FROM boards WHERE user_id = ?", (user_id,)
+# ---- Access control ----
+
+
+def require_role(
+    connection: sqlite3.Connection,
+    board_id: str,
+    user_id: str,
+    allowed: tuple[Role, ...] = ("owner", "editor", "viewer"),
+) -> Role:
+    row = connection.execute(
+        "SELECT role FROM board_members WHERE board_id = ? AND user_id = ?",
+        (board_id, user_id),
     ).fetchone()
-    if board is None:
+    if row is None:
         raise HTTPException(status_code=404, detail="Board not found.")
-    return board
+    if row["role"] not in allowed:
+        raise HTTPException(
+            status_code=403, detail="You do not have permission to change this board."
+        )
+    return row["role"]
 
 
-def get_user_column(
-    connection: sqlite3.Connection, user_id: str, column_id: str
+def get_board_column(
+    connection: sqlite3.Connection, board_id: str, column_id: str, status: int = 404
 ) -> sqlite3.Row:
     column = connection.execute(
-        """
-        SELECT columns.id, columns.board_id
-        FROM columns
-        JOIN boards ON boards.id = columns.board_id
-        WHERE columns.id = ? AND boards.user_id = ?
-        """,
-        (column_id, user_id),
+        "SELECT id, title FROM columns WHERE id = ? AND board_id = ?",
+        (column_id, board_id),
     ).fetchone()
     if column is None:
-        raise HTTPException(status_code=404, detail="Column not found.")
+        raise HTTPException(status_code=status, detail="Column not found.")
     return column
 
 
-def get_user_card(
-    connection: sqlite3.Connection, user_id: str, card_id: str
+def get_board_card(
+    connection: sqlite3.Connection, board_id: str, card_id: str, status: int = 404
 ) -> sqlite3.Row:
     card = connection.execute(
         """
-        SELECT cards.id, cards.column_id, boards.id AS board_id
-        FROM cards
-        JOIN columns ON columns.id = cards.column_id
-        JOIN boards ON boards.id = columns.board_id
-        WHERE cards.id = ? AND boards.user_id = ?
+        SELECT cards.id, cards.column_id, cards.title
+        FROM cards JOIN columns ON columns.id = cards.column_id
+        WHERE cards.id = ? AND columns.board_id = ?
         """,
-        (card_id, user_id),
+        (card_id, board_id),
     ).fetchone()
     if card is None:
-        raise HTTPException(status_code=404, detail="Card not found.")
+        raise HTTPException(status_code=status, detail="Card not found.")
     return card
 
 
-def load_board(connection: sqlite3.Connection, user_id: str) -> BoardResponse:
-    board = get_user_board(connection, user_id)
+def check_assignee(connection: sqlite3.Connection, board_id: str, user_id: str | None) -> None:
+    if user_id is None:
+        return
+    if not connection.execute(
+        "SELECT 1 FROM board_members WHERE board_id = ? AND user_id = ?",
+        (board_id, user_id),
+    ).fetchone():
+        raise HTTPException(status_code=422, detail="Assignee must be a board member.")
+
+
+# ---- Shared board helpers (used by REST routes and the AI) ----
+
+
+def log_activity(
+    connection: sqlite3.Connection, board_id: str, user_id: str | None, message: str
+) -> None:
+    now = utc_now()
+    connection.execute(
+        "INSERT INTO activity (board_id, user_id, message, created_at) VALUES (?, ?, ?, ?)",
+        (board_id, user_id, message, now),
+    )
+    connection.execute("UPDATE boards SET updated_at = ? WHERE id = ?", (now, board_id))
+
+
+def row_to_card(row: sqlite3.Row) -> CardResponse:
+    return CardResponse(
+        id=row["id"],
+        title=row["title"],
+        details=row["details"],
+        priority=row["priority"],
+        due_date=row["due_date"],
+        assignee_id=row["assignee_id"],
+        labels=json.loads(row["labels"]),
+        comment_count=row["comment_count"],
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+    )
+
+
+CARD_SELECT = """
+    SELECT cards.*, (SELECT COUNT(*) FROM comments WHERE comments.card_id = cards.id) AS comment_count
+    FROM cards
+"""
+
+
+def load_card(connection: sqlite3.Connection, card_id: str) -> CardResponse:
+    return row_to_card(
+        connection.execute(f"{CARD_SELECT} WHERE cards.id = ?", (card_id,)).fetchone()
+    )
+
+
+def load_members(connection: sqlite3.Connection, board_id: str) -> list[Member]:
+    rows = connection.execute(
+        """
+        SELECT users.id, users.username, users.display_name, board_members.role
+        FROM board_members JOIN users ON users.id = board_members.user_id
+        WHERE board_members.board_id = ?
+        ORDER BY CASE board_members.role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END,
+                 users.display_name
+        """,
+        (board_id,),
+    ).fetchall()
+    return [Member(**dict(row)) for row in rows]
+
+
+def load_board(connection: sqlite3.Connection, board_id: str, user_id: str) -> BoardResponse:
+    role = require_role(connection, board_id, user_id)
+    board = connection.execute(
+        "SELECT id, title, description FROM boards WHERE id = ?", (board_id,)
+    ).fetchone()
     column_rows = connection.execute(
         "SELECT id, title FROM columns WHERE board_id = ? ORDER BY position",
-        (board["id"],),
+        (board_id,),
     ).fetchall()
     card_rows = connection.execute(
-        """
-        SELECT cards.id, cards.column_id, cards.title, cards.details
-        FROM cards
+        f"""
+        {CARD_SELECT}
         JOIN columns ON columns.id = cards.column_id
         WHERE columns.board_id = ?
         ORDER BY columns.position, cards.position
         """,
-        (board["id"],),
+        (board_id,),
     ).fetchall()
 
-    card_ids_by_column = {column["id"]: [] for column in column_rows}
+    card_ids_by_column: dict[str, list[str]] = {column["id"]: [] for column in column_rows}
     cards = {}
-    for card in card_rows:
-        card_ids_by_column[card["column_id"]].append(card["id"])
-        cards[card["id"]] = CardResponse(
-            id=card["id"], title=card["title"], details=card["details"]
-        )
+    for row in card_rows:
+        card_ids_by_column[row["column_id"]].append(row["id"])
+        cards[row["id"]] = row_to_card(row)
 
     return BoardResponse(
         id=board["id"],
         title=board["title"],
+        description=board["description"],
+        role=role,
         columns=[
-            ColumnResponse(
-                id=column["id"],
-                title=column["title"],
-                cardIds=card_ids_by_column[column["id"]],
-            )
+            ColumnResponse(id=column["id"], title=column["title"], cardIds=card_ids_by_column[column["id"]])
             for column in column_rows
         ],
         cards=cards,
+        members=load_members(connection, board_id),
     )
 
 
@@ -201,11 +396,10 @@ def save_order(
         "SELECT COALESCE(MAX(position), -1) + 1 FROM cards WHERE column_id = ?",
         (column_id,),
     ).fetchone()[0]
-    now = utc_now()
     for index, card_id in enumerate(card_ids):
         connection.execute(
-            "UPDATE cards SET column_id = ?, position = ?, updated_at = ? WHERE id = ?",
-            (column_id, parked + index, now, card_id),
+            "UPDATE cards SET column_id = ?, position = ? WHERE id = ?",
+            (column_id, parked + index, card_id),
         )
     for index, card_id in enumerate(card_ids):
         connection.execute(
@@ -224,52 +418,72 @@ def check_position(position: int | None, card_ids: list[str]) -> int:
     return position
 
 
-def touch_board(connection: sqlite3.Connection, board_id: str) -> None:
-    connection.execute(
-        "UPDATE boards SET updated_at = ? WHERE id = ?", (utc_now(), board_id)
-    )
+EDITABLE_CARD_FIELDS = ("title", "details", "priority", "due_date", "assignee_id", "labels")
+
+
+def to_column_value(field: str, value):
+    if field == "labels":
+        return json.dumps(value)
+    if field == "due_date" and value is not None:
+        return value.isoformat() if isinstance(value, date) else date.fromisoformat(value).isoformat()
+    if field == "details":
+        return value.strip()
+    return value
 
 
 def insert_card(
     connection: sqlite3.Connection,
+    board_id: str,
     column_id: str,
     title: str,
-    details: str,
+    fields: dict | None = None,
     position: int | None = None,
 ) -> CardResponse:
+    """Create a card. fields may hold details, priority, due_date, assignee_id, labels."""
+    fields = {
+        key: value
+        for key, value in (fields or {}).items()
+        if key in EDITABLE_CARD_FIELDS and value is not None
+    }
+    check_assignee(connection, board_id, fields.get("assignee_id"))
     card_ids = get_card_ids(connection, column_id)
     position = check_position(position, card_ids)
     card_id = f"card-{uuid4().hex}"
-    details = details.strip()
     now = utc_now()
+    values = {
+        "details": "",
+        "labels": [],
+        **fields,
+        "title": title,
+    }
+    columns = list(values)
     connection.execute(
-        """
-        INSERT INTO cards (id, column_id, position, title, details, created_at, updated_at)
-        VALUES (?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM cards WHERE column_id = ?), ?, ?, ?, ?)
+        f"""
+        INSERT INTO cards (id, column_id, position, created_at, updated_at, {", ".join(columns)})
+        VALUES (?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM cards WHERE column_id = ?), ?, ?,
+                {", ".join("?" for _ in columns)})
         """,
-        (card_id, column_id, column_id, title, details, now, now),
+        (card_id, column_id, column_id, now, now, *(to_column_value(c, values[c]) for c in columns)),
     )
     card_ids.insert(position, card_id)
     save_order(connection, column_id, card_ids)
-    return CardResponse(id=card_id, title=title, details=details)
+    return load_card(connection, card_id)
 
 
 def edit_card(
-    connection: sqlite3.Connection,
-    card_id: str,
-    title: str | None,
-    details: str | None,
+    connection: sqlite3.Connection, board_id: str, card_id: str, changes: dict
 ) -> CardResponse:
-    card = connection.execute(
-        "SELECT title, details FROM cards WHERE id = ?", (card_id,)
-    ).fetchone()
-    title = title if title is not None else card["title"]
-    details = details.strip() if details is not None else card["details"]
+    """Apply changes (a subset of EDITABLE_CARD_FIELDS); None clears optional fields."""
+    changes = {key: value for key, value in changes.items() if key in EDITABLE_CARD_FIELDS}
+    if "assignee_id" in changes:
+        check_assignee(connection, board_id, changes["assignee_id"])
+    assignments = [f"{field} = ?" for field in changes]
+    values = [to_column_value(field, value) for field, value in changes.items()]
     connection.execute(
-        "UPDATE cards SET title = ?, details = ?, updated_at = ? WHERE id = ?",
-        (title, details, utc_now(), card_id),
+        f"UPDATE cards SET {', '.join(assignments + ['updated_at = ?'])} WHERE id = ?",
+        (*values, utc_now(), card_id),
     )
-    return CardResponse(id=card_id, title=title, details=details)
+    return load_card(connection, card_id)
 
 
 def remove_card(
@@ -296,92 +510,432 @@ def relocate_card(
     save_order(connection, target_column_id, destination_ids)
     if source_column_id != target_column_id:
         save_order(connection, source_column_id, source_ids)
+    connection.execute(
+        "UPDATE cards SET updated_at = ? WHERE id = ?", (utc_now(), card_id)
+    )
 
 
-@router.get("", response_model=BoardResponse)
-def read_board(
-    user_id: str, connection: sqlite3.Connection = Depends(get_connection)
-) -> BoardResponse:
-    return load_board(connection, user_id)
+# ---- Boards ----
 
 
-@router.patch("/columns/{column_id}", response_model=ColumnResponse)
-def rename_column(
-    user_id: str,
-    column_id: str,
-    request: ColumnRenameRequest,
-    connection: sqlite3.Connection = Depends(get_connection),
-) -> ColumnResponse:
-    with transaction(connection):
-        column = get_user_column(connection, user_id, column_id)
-        connection.execute(
-            "UPDATE columns SET title = ? WHERE id = ?",
-            (request.title, column_id),
+@router.get("", response_model=list[BoardSummary])
+def list_boards(user: CurrentUser, connection: Connection) -> list[BoardSummary]:
+    rows = connection.execute(
+        """
+        SELECT boards.id, boards.title, boards.description, boards.updated_at, mine.role,
+               owner.id AS owner_id, owner.username AS owner_username,
+               owner.display_name AS owner_display_name,
+               (SELECT COUNT(*) FROM board_members WHERE board_id = boards.id) AS member_count,
+               (SELECT COUNT(*) FROM cards JOIN columns ON columns.id = cards.column_id
+                WHERE columns.board_id = boards.id) AS card_count,
+               (SELECT COUNT(*) FROM cards JOIN columns ON columns.id = cards.column_id
+                WHERE columns.board_id = boards.id
+                  AND columns.position = (SELECT MAX(position) FROM columns WHERE board_id = boards.id)
+               ) AS done_count
+        FROM boards
+        JOIN board_members AS mine ON mine.board_id = boards.id AND mine.user_id = ?
+        JOIN board_members AS owner_link ON owner_link.board_id = boards.id AND owner_link.role = 'owner'
+        JOIN users AS owner ON owner.id = owner_link.user_id
+        ORDER BY boards.updated_at DESC, boards.title
+        """,
+        (user.id,),
+    ).fetchall()
+    return [
+        BoardSummary(
+            id=row["id"],
+            title=row["title"],
+            description=row["description"],
+            role=row["role"],
+            owner=User(id=row["owner_id"], username=row["owner_username"], display_name=row["owner_display_name"]),
+            member_count=row["member_count"],
+            card_count=row["card_count"],
+            done_count=row["done_count"],
+            updated_at=row["updated_at"],
         )
-        touch_board(connection, column["board_id"])
-        card_ids = get_card_ids(connection, column_id)
-    return ColumnResponse(id=column["id"], title=request.title, cardIds=card_ids)
+        for row in rows
+    ]
 
 
-@router.post(
-    "/columns/{column_id}/cards", response_model=CardResponse, status_code=201
-)
-def create_card(
-    user_id: str,
-    column_id: str,
-    request: CardCreateRequest,
-    connection: sqlite3.Connection = Depends(get_connection),
-) -> CardResponse:
+@router.post("", response_model=BoardResponse, status_code=201)
+def add_board(request: BoardCreateRequest, user: CurrentUser, connection: Connection) -> BoardResponse:
     with transaction(connection):
-        column = get_user_column(connection, user_id, column_id)
-        card = insert_card(connection, column_id, request.title, request.details)
-        touch_board(connection, column["board_id"])
-    return card
+        board_id = create_board(connection, user.id, request.title, request.description)
+        log_activity(connection, board_id, user.id, "created the board")
+    return load_board(connection, board_id, user.id)
 
 
-@router.patch("/cards/{card_id}", response_model=CardResponse)
-def update_card(
-    user_id: str,
-    card_id: str,
-    request: CardUpdateRequest,
-    connection: sqlite3.Connection = Depends(get_connection),
-) -> CardResponse:
+@router.get("/{board_id}", response_model=BoardResponse)
+def read_board(board_id: str, user: CurrentUser, connection: Connection) -> BoardResponse:
+    return load_board(connection, board_id, user.id)
+
+
+@router.patch("/{board_id}", response_model=BoardResponse)
+def update_board(
+    board_id: str, request: BoardUpdateRequest, user: CurrentUser, connection: Connection
+) -> BoardResponse:
     with transaction(connection):
-        record = get_user_card(connection, user_id, card_id)
-        card = edit_card(connection, card_id, request.title, request.details)
-        touch_board(connection, record["board_id"])
-    return card
+        require_role(connection, board_id, user.id, EDITORS)
+        if request.title is not None:
+            connection.execute("UPDATE boards SET title = ? WHERE id = ?", (request.title, board_id))
+            log_activity(connection, board_id, user.id, f"renamed the board to “{request.title}”")
+        if request.description is not None:
+            connection.execute(
+                "UPDATE boards SET description = ? WHERE id = ?", (request.description, board_id)
+            )
+            log_activity(connection, board_id, user.id, "updated the board description")
+    return load_board(connection, board_id, user.id)
 
 
-@router.delete("/cards/{card_id}", status_code=204)
-def delete_card(
-    user_id: str,
-    card_id: str,
-    connection: sqlite3.Connection = Depends(get_connection),
-) -> Response:
+@router.delete("/{board_id}", status_code=204)
+def delete_board(board_id: str, user: CurrentUser, connection: Connection) -> Response:
     with transaction(connection):
-        card = get_user_card(connection, user_id, card_id)
-        remove_card(connection, card_id, card["column_id"])
-        touch_board(connection, card["board_id"])
+        require_role(connection, board_id, user.id, ("owner",))
+        connection.execute("DELETE FROM boards WHERE id = ?", (board_id,))
     return Response(status_code=204)
 
 
-@router.patch("/cards/{card_id}/move", response_model=BoardResponse)
+# ---- Members ----
+
+
+@router.get("/{board_id}/members", response_model=list[Member])
+def list_members(board_id: str, user: CurrentUser, connection: Connection) -> list[Member]:
+    require_role(connection, board_id, user.id)
+    return load_members(connection, board_id)
+
+
+@router.post("/{board_id}/members", response_model=list[Member], status_code=201)
+def add_member(
+    board_id: str, request: MemberAddRequest, user: CurrentUser, connection: Connection
+) -> list[Member]:
+    with transaction(connection):
+        require_role(connection, board_id, user.id, ("owner",))
+        invitee = connection.execute(
+            "SELECT id, display_name FROM users WHERE username = ?",
+            (request.username.strip().lower(),),
+        ).fetchone()
+        if invitee is None:
+            raise HTTPException(status_code=404, detail="No user with that username.")
+        if connection.execute(
+            "SELECT 1 FROM board_members WHERE board_id = ? AND user_id = ?",
+            (board_id, invitee["id"]),
+        ).fetchone():
+            raise HTTPException(status_code=409, detail="That user already has access.")
+        connection.execute(
+            "INSERT INTO board_members (board_id, user_id, role, created_at) VALUES (?, ?, ?, ?)",
+            (board_id, invitee["id"], request.role, utc_now()),
+        )
+        log_activity(
+            connection, board_id, user.id, f"shared the board with {invitee['display_name']} as {request.role}"
+        )
+    return load_members(connection, board_id)
+
+
+def get_member_row(connection: sqlite3.Connection, board_id: str, member_id: str) -> sqlite3.Row:
+    member = connection.execute(
+        """
+        SELECT users.display_name, board_members.role FROM board_members
+        JOIN users ON users.id = board_members.user_id
+        WHERE board_members.board_id = ? AND board_members.user_id = ?
+        """,
+        (board_id, member_id),
+    ).fetchone()
+    if member is None:
+        raise HTTPException(status_code=404, detail="Member not found.")
+    if member["role"] == "owner":
+        raise HTTPException(status_code=422, detail="The board owner's access cannot be changed.")
+    return member
+
+
+@router.patch("/{board_id}/members/{member_id}", response_model=list[Member])
+def update_member(
+    board_id: str,
+    member_id: str,
+    request: MemberUpdateRequest,
+    user: CurrentUser,
+    connection: Connection,
+) -> list[Member]:
+    with transaction(connection):
+        require_role(connection, board_id, user.id, ("owner",))
+        member = get_member_row(connection, board_id, member_id)
+        connection.execute(
+            "UPDATE board_members SET role = ? WHERE board_id = ? AND user_id = ?",
+            (request.role, board_id, member_id),
+        )
+        log_activity(
+            connection, board_id, user.id, f"made {member['display_name']} {request.role}"
+        )
+    return load_members(connection, board_id)
+
+
+@router.delete("/{board_id}/members/{member_id}", status_code=204)
+def remove_member(
+    board_id: str, member_id: str, user: CurrentUser, connection: Connection
+) -> Response:
+    """Owners can remove anyone else; any non-owner can remove themselves (leave)."""
+    with transaction(connection):
+        if member_id == user.id:
+            require_role(connection, board_id, user.id)
+        else:
+            require_role(connection, board_id, user.id, ("owner",))
+        member = get_member_row(connection, board_id, member_id)
+        connection.execute(
+            "DELETE FROM board_members WHERE board_id = ? AND user_id = ?",
+            (board_id, member_id),
+        )
+        connection.execute(
+            """
+            UPDATE cards SET assignee_id = NULL
+            WHERE assignee_id = ? AND column_id IN (SELECT id FROM columns WHERE board_id = ?)
+            """,
+            (member_id, board_id),
+        )
+        message = "left the board" if member_id == user.id else f"removed {member['display_name']}"
+        log_activity(connection, board_id, user.id, message)
+    return Response(status_code=204)
+
+
+# ---- Columns ----
+
+
+@router.post("/{board_id}/columns", response_model=ColumnResponse, status_code=201)
+def create_column(
+    board_id: str, request: ColumnRequest, user: CurrentUser, connection: Connection
+) -> ColumnResponse:
+    column_id = f"col-{uuid4().hex}"
+    with transaction(connection):
+        require_role(connection, board_id, user.id, EDITORS)
+        connection.execute(
+            """
+            INSERT INTO columns (id, board_id, position, title)
+            VALUES (?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM columns WHERE board_id = ?), ?)
+            """,
+            (column_id, board_id, board_id, request.title),
+        )
+        log_activity(connection, board_id, user.id, f"added column “{request.title}”")
+    return ColumnResponse(id=column_id, title=request.title, cardIds=[])
+
+
+@router.patch("/{board_id}/columns/{column_id}", response_model=ColumnResponse)
+def rename_column(
+    board_id: str,
+    column_id: str,
+    request: ColumnRequest,
+    user: CurrentUser,
+    connection: Connection,
+) -> ColumnResponse:
+    with transaction(connection):
+        require_role(connection, board_id, user.id, EDITORS)
+        column = get_board_column(connection, board_id, column_id)
+        connection.execute(
+            "UPDATE columns SET title = ? WHERE id = ?", (request.title, column_id)
+        )
+        log_activity(
+            connection, board_id, user.id, f"renamed column “{column['title']}” to “{request.title}”"
+        )
+        card_ids = get_card_ids(connection, column_id)
+    return ColumnResponse(id=column_id, title=request.title, cardIds=card_ids)
+
+
+@router.delete("/{board_id}/columns/{column_id}", status_code=204)
+def delete_column(
+    board_id: str, column_id: str, user: CurrentUser, connection: Connection
+) -> Response:
+    with transaction(connection):
+        require_role(connection, board_id, user.id, EDITORS)
+        column = get_board_column(connection, board_id, column_id)
+        remaining = connection.execute(
+            "SELECT COUNT(*) FROM columns WHERE board_id = ?", (board_id,)
+        ).fetchone()[0]
+        if remaining <= 1:
+            raise HTTPException(status_code=422, detail="A board needs at least one column.")
+        connection.execute("DELETE FROM columns WHERE id = ?", (column_id,))
+        log_activity(connection, board_id, user.id, f"deleted column “{column['title']}”")
+    return Response(status_code=204)
+
+
+# ---- Cards ----
+
+
+@router.post(
+    "/{board_id}/columns/{column_id}/cards", response_model=CardResponse, status_code=201
+)
+def create_card(
+    board_id: str,
+    column_id: str,
+    request: CardCreateRequest,
+    user: CurrentUser,
+    connection: Connection,
+) -> CardResponse:
+    with transaction(connection):
+        require_role(connection, board_id, user.id, EDITORS)
+        column = get_board_column(connection, board_id, column_id)
+        card = insert_card(
+            connection,
+            board_id,
+            column_id,
+            request.title,
+            request.model_dump(exclude={"title"}),
+        )
+        log_activity(connection, board_id, user.id, f"added “{card.title}” to {column['title']}")
+    return card
+
+
+@router.patch("/{board_id}/cards/{card_id}", response_model=CardResponse)
+def update_card(
+    board_id: str,
+    card_id: str,
+    request: CardUpdateRequest,
+    user: CurrentUser,
+    connection: Connection,
+) -> CardResponse:
+    with transaction(connection):
+        require_role(connection, board_id, user.id, EDITORS)
+        get_board_card(connection, board_id, card_id)
+        card = edit_card(
+            connection, board_id, card_id, request.model_dump(include=request.model_fields_set)
+        )
+        log_activity(connection, board_id, user.id, f"updated “{card.title}”")
+    return card
+
+
+@router.delete("/{board_id}/cards/{card_id}", status_code=204)
+def delete_card(
+    board_id: str, card_id: str, user: CurrentUser, connection: Connection
+) -> Response:
+    with transaction(connection):
+        require_role(connection, board_id, user.id, EDITORS)
+        card = get_board_card(connection, board_id, card_id)
+        remove_card(connection, card_id, card["column_id"])
+        log_activity(connection, board_id, user.id, f"deleted “{card['title']}”")
+    return Response(status_code=204)
+
+
+@router.patch("/{board_id}/cards/{card_id}/move", response_model=BoardResponse)
 def move_card(
-    user_id: str,
+    board_id: str,
     card_id: str,
     request: MoveCardRequest,
-    connection: sqlite3.Connection = Depends(get_connection),
+    user: CurrentUser,
+    connection: Connection,
 ) -> BoardResponse:
     with transaction(connection):
-        card = get_user_card(connection, user_id, card_id)
-        target_column = get_user_column(connection, user_id, request.column_id)
-        relocate_card(
-            connection,
-            card_id,
-            card["column_id"],
-            target_column["id"],
-            request.position,
+        require_role(connection, board_id, user.id, EDITORS)
+        card = get_board_card(connection, board_id, card_id)
+        target = get_board_column(connection, board_id, request.column_id)
+        relocate_card(connection, card_id, card["column_id"], target["id"], request.position)
+        if card["column_id"] != target["id"]:
+            log_activity(connection, board_id, user.id, f"moved “{card['title']}” to {target['title']}")
+    return load_board(connection, board_id, user.id)
+
+
+# ---- Comments ----
+
+
+def load_comments(connection: sqlite3.Connection, where: str, value: str) -> list[CommentResponse]:
+    rows = connection.execute(
+        f"""
+        SELECT comments.id, comments.card_id, comments.body, comments.created_at,
+               users.id AS user_id, users.username, users.display_name
+        FROM comments JOIN users ON users.id = comments.user_id
+        WHERE {where} = ? ORDER BY comments.created_at, comments.rowid
+        """,
+        (value,),
+    ).fetchall()
+    return [
+        CommentResponse(
+            id=row["id"],
+            card_id=row["card_id"],
+            body=row["body"],
+            created_at=row["created_at"],
+            author=User(id=row["user_id"], username=row["username"], display_name=row["display_name"]),
         )
-        touch_board(connection, card["board_id"])
-    return load_board(connection, user_id)
+        for row in rows
+    ]
+
+
+@router.get("/{board_id}/cards/{card_id}/comments", response_model=list[CommentResponse])
+def list_comments(
+    board_id: str, card_id: str, user: CurrentUser, connection: Connection
+) -> list[CommentResponse]:
+    require_role(connection, board_id, user.id)
+    get_board_card(connection, board_id, card_id)
+    return load_comments(connection, "comments.card_id", card_id)
+
+
+@router.post(
+    "/{board_id}/cards/{card_id}/comments", response_model=CommentResponse, status_code=201
+)
+def add_comment(
+    board_id: str,
+    card_id: str,
+    request: CommentRequest,
+    user: CurrentUser,
+    connection: Connection,
+) -> CommentResponse:
+    """Every member, including viewers, can comment."""
+    comment_id = f"comment-{uuid4().hex}"
+    with transaction(connection):
+        require_role(connection, board_id, user.id)
+        card = get_board_card(connection, board_id, card_id)
+        connection.execute(
+            "INSERT INTO comments (id, card_id, user_id, body, created_at) VALUES (?, ?, ?, ?, ?)",
+            (comment_id, card_id, user.id, request.body, utc_now()),
+        )
+        log_activity(connection, board_id, user.id, f"commented on “{card['title']}”")
+    return load_comments(connection, "comments.id", comment_id)[0]
+
+
+@router.delete("/{board_id}/cards/{card_id}/comments/{comment_id}", status_code=204)
+def delete_comment(
+    board_id: str,
+    card_id: str,
+    comment_id: str,
+    user: CurrentUser,
+    connection: Connection,
+) -> Response:
+    """Authors can delete their own comments; owners can delete any."""
+    with transaction(connection):
+        role = require_role(connection, board_id, user.id)
+        get_board_card(connection, board_id, card_id)
+        comment = connection.execute(
+            "SELECT user_id FROM comments WHERE id = ? AND card_id = ?", (comment_id, card_id)
+        ).fetchone()
+        if comment is None:
+            raise HTTPException(status_code=404, detail="Comment not found.")
+        if comment["user_id"] != user.id and role != "owner":
+            raise HTTPException(status_code=403, detail="You can only delete your own comments.")
+        connection.execute("DELETE FROM comments WHERE id = ?", (comment_id,))
+    return Response(status_code=204)
+
+
+# ---- Activity ----
+
+
+@router.get("/{board_id}/activity", response_model=list[ActivityResponse])
+def list_activity(
+    board_id: str,
+    user: CurrentUser,
+    connection: Connection,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> list[ActivityResponse]:
+    require_role(connection, board_id, user.id)
+    rows = connection.execute(
+        """
+        SELECT activity.id, activity.message, activity.created_at,
+               users.id AS user_id, users.username, users.display_name
+        FROM activity LEFT JOIN users ON users.id = activity.user_id
+        WHERE activity.board_id = ? ORDER BY activity.id DESC LIMIT ?
+        """,
+        (board_id, limit),
+    ).fetchall()
+    return [
+        ActivityResponse(
+            id=row["id"],
+            message=row["message"],
+            created_at=row["created_at"],
+            user=User(id=row["user_id"], username=row["username"], display_name=row["display_name"])
+            if row["user_id"]
+            else None,
+        )
+        for row in rows
+    ]

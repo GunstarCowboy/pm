@@ -20,9 +20,6 @@ from app.ai import (
     get_conversation,
     get_history,
     parse_ai_response,
-    chat_with_board,
-    get_chat_messages,
-    ChatRequest,
 )
 from app.database import connect_database, initialize_database, transaction
 
@@ -180,7 +177,7 @@ def test_invalid_references_roll_back_all_board_updates(tmp_path):
                 apply_board_update(connection, "board-1", update)
 
         assert exc.value.status_code == 422
-        assert exc.value.detail == "Invalid column reference."
+        assert exc.value.detail == "Column not found."
         assert connection.execute(
             "SELECT title FROM cards WHERE id = 'card-1'"
         ).fetchone()["title"] == "Align roadmap themes"
@@ -193,7 +190,7 @@ def test_history_is_limited_to_the_latest_20_messages(tmp_path):
     initialize_database(database_path)
     connection = connect_database(database_path)
     try:
-        conversation_id = get_conversation(connection, "board-1")
+        conversation_id = get_conversation(connection, "board-1", "user-1")
         now = "2026-12-01T00:00:00Z"
         connection.executemany(
             """
@@ -317,14 +314,11 @@ class RecordingAnthropic:
 
 
 @pytest.fixture
-def chat_database(monkeypatch, tmp_path):
-    database_path = tmp_path / "kanban.sqlite3"
-    monkeypatch.setenv("DATABASE_PATH", str(database_path))
+def fake_anthropic(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
     monkeypatch.setattr("app.ai.AsyncAnthropic", RecordingAnthropic)
     RecordingAnthropic.calls = []
-    initialize_database(database_path)
-    return database_path
+    return RecordingAnthropic
 
 
 def card_positions(database_path):
@@ -341,30 +335,43 @@ def card_positions(database_path):
     return positions
 
 
-@pytest.mark.asyncio
-async def test_chat_sends_board_and_history_and_applies_update(chat_database):
-    connection = connect_database(chat_database)
+CHAT = "/api/boards/board-1/chat"
+
+
+async def test_chat_sends_board_and_history_and_applies_update(client, database_path, fake_anthropic):
+    connection = connect_database(database_path)
     try:
         with transaction(connection):
-            conversation_id = get_conversation(connection, "board-1")
+            conversation_id = get_conversation(connection, "board-1", "user-1")
             append_messages(connection, conversation_id, "Earlier question", "Earlier answer")
     finally:
         connection.close()
-    RecordingAnthropic.reply = json.dumps({
+    fake_anthropic.reply = json.dumps({
         "response": "Done.",
         "board_update": {
             "operations": [
-                {"action": "create", "column_id": "col-backlog", "title": "AI card", "position": 0},
+                {
+                    "action": "create",
+                    "column_id": "col-backlog",
+                    "title": "AI card",
+                    "position": 0,
+                    "priority": "high",
+                    "due_date": "2027-02-01",
+                    "assignee_id": "user-1",
+                    "labels": ["ai"],
+                },
                 {"action": "move", "card_id": "card-1", "column_id": "col-done", "position": 1},
             ]
         },
     })
 
-    result = await chat_with_board("user-1", ChatRequest(question="Reorganise"))
+    response = await client.post(CHAT, json={"question": "Reorganise"})
+    assert response.status_code == 200
 
-    call = RecordingAnthropic.calls[0]
+    call = fake_anthropic.calls[0]
     assert call["model"] == ANTHROPIC_MODEL
     assert '"id":"card-1"' in call["system"]
+    assert '"members"' in call["system"] and "Today is" in call["system"]
     assert call["messages"] == [
         {"role": "user", "content": "Earlier question"},
         {"role": "assistant", "content": "Earlier answer"},
@@ -372,47 +379,84 @@ async def test_chat_sends_board_and_history_and_applies_update(chat_database):
     ]
     assert call["output_config"]["format"]["type"] == "json_schema"
 
+    result = response.json()
     assert result["response"] == "Done."
     board = result["board"]
-    backlog = board.columns[0]
-    assert board.cards[backlog.cardIds[0]].title == "AI card"
-    assert backlog.cardIds[1:] == ["card-2"]
-    assert board.columns[4].cardIds == ["card-7", "card-1", "card-8"]
-    for positions in card_positions(chat_database).values():
+    backlog = board["columns"][0]
+    created = board["cards"][backlog["cardIds"][0]]
+    assert (created["title"], created["priority"], created["due_date"], created["assignee_id"], created["labels"]) == (
+        "AI card", "high", "2027-02-01", "user-1", ["ai"]
+    )
+    assert backlog["cardIds"][1:] == ["card-2"]
+    assert board["columns"][4]["cardIds"] == ["card-7", "card-1", "card-8"]
+    for positions in card_positions(database_path).values():
         assert positions == list(range(len(positions)))
 
-    assert get_chat_messages("user-1") == [
+    assert (await client.get(CHAT)).json() == [
         {"role": "user", "content": "Earlier question"},
         {"role": "assistant", "content": "Earlier answer"},
         {"role": "user", "content": "Reorganise"},
         {"role": "assistant", "content": "Done."},
     ]
+    activity = (await client.get("/api/boards/board-1/activity")).json()
+    assert activity[0]["message"] == "applied 2 AI assistant changes"
 
 
-@pytest.mark.asyncio
-async def test_chat_without_board_update_leaves_board_unchanged(chat_database):
-    RecordingAnthropic.reply = json.dumps({"response": "Eight cards.", "board_update": None})
-    before = card_positions(chat_database)
+async def test_chat_without_board_update_leaves_board_unchanged(client, database_path, fake_anthropic):
+    fake_anthropic.reply = json.dumps({"response": "Eight cards.", "board_update": None})
+    before = card_positions(database_path)
 
-    result = await chat_with_board("user-1", ChatRequest(question="How many cards?"))
+    result = (await client.post(CHAT, json={"question": "How many cards?"})).json()
 
     assert result["response"] == "Eight cards."
-    assert card_positions(chat_database) == before
-    assert len(result["board"].cards) == 8
+    assert card_positions(database_path) == before
+    assert len(result["board"]["cards"]) == 8
+    assert (await client.get("/api/boards/board-1/activity")).json() == []
 
 
-@pytest.mark.asyncio
-async def test_chat_requires_api_key(chat_database, monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY")
+async def test_chat_history_is_private_per_user(client, shared_with, fake_anthropic):
+    editor = await shared_with("eddie", "editor")
+    fake_anthropic.reply = json.dumps({"response": "Hi owner"})
+    await client.post(CHAT, json={"question": "Owner question"})
+    fake_anthropic.reply = json.dumps({"response": "Hi editor"})
+    await editor.post(CHAT, json={"question": "Editor question"})
 
-    with pytest.raises(HTTPException) as exc:
-        await chat_with_board("user-1", ChatRequest(question="Hi"))
+    assert [m["content"] for m in (await client.get(CHAT)).json()] == ["Owner question", "Hi owner"]
+    assert [m["content"] for m in (await editor.get(CHAT)).json()] == ["Editor question", "Hi editor"]
+    assert fake_anthropic.calls[1]["messages"] == [{"role": "user", "content": "Editor question"}]
 
-    assert exc.value.status_code == 503
+
+async def test_chat_rejects_invalid_ai_references_atomically(client, fake_anthropic):
+    fake_anthropic.reply = json.dumps({
+        "response": "Done",
+        "board_update": {"operations": [
+            {"action": "edit", "card_id": "card-1", "title": "Changed"},
+            {"action": "edit", "card_id": "card-2", "assignee_id": "user-nobody"},
+        ]},
+    })
+    response = await client.post(CHAT, json={"question": "Assign"})
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Assignee must be a board member."
+    board = (await client.get("/api/boards/board-1")).json()
+    assert board["cards"]["card-1"]["title"] == "Align roadmap themes"
+    assert (await client.get(CHAT)).json() == []
 
 
-@pytest.mark.asyncio
-async def test_chat_reports_anthropic_errors(chat_database, monkeypatch):
+async def test_chat_validates_question_and_board_access(client, register, fake_anthropic):
+    assert (await client.post(CHAT, json={"question": "   "})).status_code == 422
+    stranger = await register("stranger")
+    assert (await stranger.post(CHAT, json={"question": "hi"})).status_code == 404
+    assert (await stranger.get(CHAT)).status_code == 404
+    assert fake_anthropic.calls == []
+
+
+async def test_chat_requires_api_key(client, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    response = await client.post(CHAT, json={"question": "Hi"})
+    assert response.status_code == 503
+
+
+async def test_chat_reports_anthropic_errors(client, fake_anthropic, monkeypatch):
     class FailingAnthropic:
         def __init__(self, api_key):
             self.messages = self
@@ -422,8 +466,23 @@ async def test_chat_reports_anthropic_errors(chat_database, monkeypatch):
 
     monkeypatch.setattr("app.ai.AsyncAnthropic", FailingAnthropic)
 
-    with pytest.raises(HTTPException) as exc:
-        await chat_with_board("user-1", ChatRequest(question="Hi"))
+    response = await client.post(CHAT, json={"question": "Hi"})
+    assert response.status_code == 502
+    assert (await client.get(CHAT)).json() == []
 
-    assert exc.value.status_code == 502
-    assert get_chat_messages("user-1") == []
+
+def test_edit_action_tracks_explicit_nulls():
+    edit = EditCardAction.model_validate({"action": "edit", "card_id": "c", "priority": None})
+    assert edit.attribute_changes() == {"priority": None}
+    with pytest.raises(ValueError):
+        EditCardAction.model_validate({"action": "edit", "card_id": "c", "due_date": "soon"})
+    with pytest.raises(ValueError):
+        EditCardAction.model_validate({"action": "edit", "card_id": "c", "title": None})
+
+
+def test_ai_schema_avoids_keywords_anthropic_rejects():
+    from app.ai import AI_OUTPUT_SCHEMA
+
+    text = json.dumps(AI_OUTPUT_SCHEMA)
+    for keyword in ("maxItems", "minimum", "maximum", "minItems"):
+        assert keyword not in text

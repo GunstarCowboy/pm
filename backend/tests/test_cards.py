@@ -1,0 +1,200 @@
+import pytest
+
+from app.database import connect_database, initialize_database
+
+BOARD = "/api/boards/board-1"
+
+
+async def board(client):
+    return (await client.get(BOARD)).json()
+
+
+def column_cards(board_json, column_id):
+    return next(c for c in board_json["columns"] if c["id"] == column_id)["cardIds"]
+
+
+async def test_unknown_columns_and_cards_return_not_found(client):
+    assert (await client.patch(f"{BOARD}/columns/missing", json={"title": "x"})).status_code == 404
+    assert (await client.post(f"{BOARD}/columns/missing/cards", json={"title": "x"})).status_code == 404
+    assert (await client.patch(f"{BOARD}/cards/missing", json={"title": "x"})).status_code == 404
+    assert (await client.delete(f"{BOARD}/cards/missing")).status_code == 404
+    assert (await client.get(f"{BOARD}/cards/missing/comments")).status_code == 404
+    assert (
+        await client.patch(f"{BOARD}/cards/card-1/move", json={"column_id": "missing"})
+    ).status_code == 404
+
+
+async def test_column_lifecycle(client):
+    renamed = await client.patch(f"{BOARD}/columns/col-backlog", json={"title": "  Queue  "})
+    assert renamed.json() == {"id": "col-backlog", "title": "Queue", "cardIds": ["card-1", "card-2"]}
+    assert (await client.patch(f"{BOARD}/columns/col-backlog", json={"title": " "})).status_code == 422
+
+    created = await client.post(f"{BOARD}/columns", json={"title": "Blocked"})
+    assert created.status_code == 201
+    new_id = created.json()["id"]
+    assert [c["title"] for c in (await board(client))["columns"]][-1] == "Blocked"
+
+    # Deleting a column removes its cards; positions of remaining columns stay ordered.
+    assert (await client.delete(f"{BOARD}/columns/col-backlog")).status_code == 204
+    state = await board(client)
+    assert [c["id"] for c in state["columns"]] == [
+        "col-discovery", "col-progress", "col-review", "col-done", new_id
+    ]
+    assert "card-1" not in state["cards"]
+
+    # A board keeps at least one column.
+    for column in state["columns"][:-1]:
+        assert (await client.delete(f"{BOARD}/columns/{column['id']}")).status_code == 204
+    last = await client.delete(f"{BOARD}/columns/{new_id}")
+    assert last.status_code == 422
+
+
+async def test_columns_of_another_board_are_not_reachable(client):
+    other = (await client.post("/api/boards", json={"title": "Other"})).json()
+    other_column = other["columns"][0]["id"]
+    assert (await client.patch(f"{BOARD}/columns/{other_column}", json={"title": "x"})).status_code == 404
+    assert (
+        await client.patch(f"{BOARD}/cards/card-1/move", json={"column_id": other_column})
+    ).status_code == 404
+
+
+async def test_creates_card_with_full_attributes(client):
+    response = await client.post(
+        f"{BOARD}/columns/col-backlog/cards",
+        json={
+            "title": " Launch plan ",
+            "details": "  Draft it  ",
+            "priority": "high",
+            "due_date": "2027-01-15",
+            "assignee_id": "user-1",
+            "labels": [" design ", "Design", "infra"],
+        },
+    )
+    assert response.status_code == 201
+    card = response.json()
+    assert card["title"] == "Launch plan"
+    assert card["details"] == "Draft it"
+    assert card["priority"] == "high"
+    assert card["due_date"] == "2027-01-15"
+    assert card["assignee_id"] == "user-1"
+    assert card["labels"] == ["design", "infra"]
+    assert column_cards(await board(client), "col-backlog")[-1] == card["id"]
+
+
+async def test_card_without_optional_fields_uses_defaults(client):
+    card = (await client.post(f"{BOARD}/columns/col-backlog/cards", json={"title": "Bare"})).json()
+    assert (card["details"], card["priority"], card["due_date"], card["assignee_id"], card["labels"]) == (
+        "", None, None, None, []
+    )
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"title": " "},
+        {"title": "ok", "priority": "critical"},
+        {"title": "ok", "due_date": "next week"},
+        {"title": "ok", "labels": ["x" * 25]},
+        {"title": "ok", "labels": [str(i) for i in range(11)]},
+        {"title": "ok", "column_id": "col-done"},
+    ],
+)
+async def test_card_create_validates(client, payload):
+    assert (await client.post(f"{BOARD}/columns/col-backlog/cards", json=payload)).status_code == 422
+
+
+async def test_assignee_must_be_a_board_member(client, register):
+    outsider = await register("outsider")
+    response = await client.post(
+        f"{BOARD}/columns/col-backlog/cards", json={"title": "x", "assignee_id": outsider.user["id"]}
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Assignee must be a board member."
+    patch = await client.patch(f"{BOARD}/cards/card-1", json={"assignee_id": outsider.user["id"]})
+    assert patch.status_code == 422
+
+
+async def test_partial_updates_only_touch_given_fields(client):
+    await client.patch(f"{BOARD}/cards/card-1", json={"priority": "urgent", "labels": ["a"]})
+    response = await client.patch(f"{BOARD}/cards/card-1", json={"details": "New details"})
+    card = response.json()
+    assert (card["title"], card["details"], card["priority"], card["labels"]) == (
+        "Align roadmap themes", "New details", "urgent", ["a"]
+    )
+
+    cleared = (await client.patch(f"{BOARD}/cards/card-1", json={"priority": None, "due_date": None})).json()
+    assert cleared["priority"] is None and cleared["labels"] == ["a"]
+
+    assert (await client.patch(f"{BOARD}/cards/card-1", json={})).status_code == 422
+    assert (await client.patch(f"{BOARD}/cards/card-1", json={"title": None})).status_code == 422
+    assert (await client.patch(f"{BOARD}/cards/card-1", json={"title": "  "})).status_code == 422
+
+
+async def test_deletes_card_and_compacts_positions(client, database_path):
+    assert (await client.delete(f"{BOARD}/cards/card-1")).status_code == 204
+    assert column_cards(await board(client), "col-backlog") == ["card-2"]
+    connection = connect_database(database_path)
+    try:
+        assert connection.execute(
+            "SELECT position FROM cards WHERE id = 'card-2'"
+        ).fetchone()[0] == 0
+    finally:
+        connection.close()
+
+
+async def test_moves_and_reorders_cards(client):
+    response = await client.patch(f"{BOARD}/cards/card-1/move", json={"column_id": "col-done", "position": 1})
+    assert response.status_code == 200
+    state = response.json()
+    assert column_cards(state, "col-backlog") == ["card-2"]
+    assert column_cards(state, "col-done") == ["card-7", "card-1", "card-8"]
+
+    state = (await client.patch(f"{BOARD}/cards/card-8/move", json={"column_id": "col-done", "position": 0})).json()
+    assert column_cards(state, "col-done") == ["card-8", "card-7", "card-1"]
+
+    state = (await client.patch(f"{BOARD}/cards/card-2/move", json={"column_id": "col-done"})).json()
+    assert column_cards(state, "col-done")[-1] == "card-2"
+
+    assert (
+        await client.patch(f"{BOARD}/cards/card-7/move", json={"column_id": "col-review", "position": 5})
+    ).status_code == 422
+    assert (
+        await client.patch(f"{BOARD}/cards/card-7/move", json={"column_id": "col-review", "position": -1})
+    ).status_code == 422
+
+
+async def test_board_mutations_persist_after_database_reinitialization(client, database_path):
+    await client.patch(f"{BOARD}/columns/col-backlog", json={"title": "Queue"})
+    created = (await client.post(f"{BOARD}/columns/col-backlog/cards", json={"title": "Persisted"})).json()
+    initialize_database(database_path)
+    state = await board(client)
+    assert state["columns"][0]["title"] == "Queue"
+    assert state["cards"][created["id"]]["title"] == "Persisted"
+
+
+async def test_comments_lifecycle(client, shared_with):
+    viewer = await shared_with("vera", "viewer")
+    editor = await shared_with("eddie", "editor")
+
+    mine = (await client.post(f"{BOARD}/cards/card-1/comments", json={"body": " First! "})).json()
+    assert mine["body"] == "First!"
+    assert mine["author"]["username"] == "user"
+    theirs = (await viewer.post(f"{BOARD}/cards/card-1/comments", json={"body": "Second"})).json()
+
+    comments = (await editor.get(f"{BOARD}/cards/card-1/comments")).json()
+    assert [(c["author"]["username"], c["body"]) for c in comments] == [("user", "First!"), ("vera", "Second")]
+    assert (await board(client))["cards"]["card-1"]["comment_count"] == 2
+
+    assert (await client.post(f"{BOARD}/cards/card-1/comments", json={"body": "  "})).status_code == 422
+
+    # Only the author or the board owner can delete a comment.
+    assert (await editor.delete(f"{BOARD}/cards/card-1/comments/{theirs['id']}")).status_code == 403
+    assert (await viewer.delete(f"{BOARD}/cards/card-1/comments/{theirs['id']}")).status_code == 204
+    assert (await client.delete(f"{BOARD}/cards/card-1/comments/{theirs['id']}")).status_code == 404
+    assert (await client.delete(f"{BOARD}/cards/card-2/comments/{mine['id']}")).status_code == 404
+    assert (await client.delete(f"{BOARD}/cards/card-1/comments/{mine['id']}")).status_code == 204
+
+    # Deleting a card removes its comments.
+    await client.post(f"{BOARD}/cards/card-2/comments", json={"body": "bye"})
+    await client.delete(f"{BOARD}/cards/card-2")
+    assert (await client.get(f"{BOARD}/cards/card-2/comments")).status_code == 404
