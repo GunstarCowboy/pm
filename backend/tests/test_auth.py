@@ -140,3 +140,22 @@ async def test_user_search_excludes_self_and_escapes_wildcards(client, register)
     assert names(await client.get("/api/users", params={"q": "%"})) == []
     assert names(await client.get("/api/users", params={"q": "bob_"})) == ["bob_smith"]
     assert names(await client.get("/api/users", params={"q": "  "})) == []
+
+
+async def test_password_change_signs_out_other_sessions(client, make_client):
+    other = make_client()
+    await other.post("/api/auth/login", json={"username": "user", "password": "password"})
+    assert (await other.get("/api/auth/me")).status_code == 200
+
+    response = await client.patch(
+        "/api/auth/me", json={"current_password": "password", "new_password": "new-password"}
+    )
+    assert response.status_code == 200
+    assert (await client.get("/api/auth/me")).status_code == 200, "current session stays"
+    assert (await other.get("/api/auth/me")).status_code == 401
+
+    # Changing only the display name keeps other sessions.
+    again = make_client()
+    await again.post("/api/auth/login", json={"username": "user", "password": "new-password"})
+    await client.patch("/api/auth/me", json={"display_name": "Still here"})
+    assert (await again.get("/api/auth/me")).status_code == 200

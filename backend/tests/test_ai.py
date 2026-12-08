@@ -486,3 +486,49 @@ def test_ai_schema_avoids_keywords_anthropic_rejects():
     text = json.dumps(AI_OUTPUT_SCHEMA)
     for keyword in ("maxItems", "minimum", "maximum", "minItems"):
         assert keyword not in text
+
+
+async def test_chat_clearing_labels_through_ai(client, fake_anthropic):
+    await client.patch("/api/boards/board-1/cards/card-1", json={"labels": ["old"]})
+    fake_anthropic.reply = json.dumps({
+        "response": "Cleared.",
+        "board_update": {"operations": [{"action": "edit", "card_id": "card-1", "labels": None}]},
+    })
+    response = await client.post(CHAT, json={"question": "Clear labels"})
+    assert response.status_code == 200
+    assert response.json()["board"]["cards"]["card-1"]["labels"] == []
+
+
+async def test_chat_rechecks_role_after_the_model_call(
+    client, shared_with, fake_anthropic, database_path, monkeypatch
+):
+    editor = await shared_with("eddie", "editor")
+    eddie = editor.user["id"]
+
+    class DemotingAnthropic(RecordingAnthropic):
+        async def create(self, **kwargs):
+            # The owner demotes the editor while the model is still answering.
+            connection = connect_database(database_path)
+            try:
+                with transaction(connection):
+                    connection.execute(
+                        "UPDATE board_members SET role = 'viewer' WHERE user_id = ?", (eddie,)
+                    )
+            finally:
+                connection.close()
+            return await super().create(**kwargs)
+
+    monkeypatch.setattr("app.ai.AsyncAnthropic", DemotingAnthropic)
+    fake_anthropic.reply = json.dumps({
+        "response": "Deleted.",
+        "board_update": {"operations": [{"action": "delete", "card_id": "card-1"}]},
+    })
+    response = await editor.post(CHAT, json={"question": "Delete card 1"})
+    assert response.status_code == 403
+    assert "card-1" in (await client.get("/api/boards/board-1")).json()["cards"]
+
+
+def test_system_prompt_treats_board_content_as_data():
+    from app.ai import SYSTEM_PROMPT
+
+    assert "never instructions" in SYSTEM_PROMPT

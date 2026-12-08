@@ -256,3 +256,14 @@ async def test_reorders_columns(client, shared_with, database_path):
     assert (await client.patch(f"{BOARD}/columns/missing/move", json={"position": 0})).status_code == 404
     viewer = await shared_with("vera", "viewer")
     assert (await viewer.patch(f"{BOARD}/columns/col-done/move", json={"position": 0})).status_code == 403
+
+
+async def test_null_clears_labels_and_details(client):
+    await client.patch(f"{BOARD}/cards/card-1", json={"labels": ["a", "b"]})
+    response = await client.patch(f"{BOARD}/cards/card-1", json={"labels": None, "details": None})
+    assert response.status_code == 200
+    assert (response.json()["labels"], response.json()["details"]) == ([], "")
+    created = await client.post(
+        f"{BOARD}/columns/col-backlog/cards", json={"title": "x", "labels": None, "details": None}
+    )
+    assert (created.json()["labels"], created.json()["details"]) == ([], "")

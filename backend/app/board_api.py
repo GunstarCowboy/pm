@@ -491,12 +491,13 @@ EDITABLE_CARD_FIELDS = ("title", "details", "priority", "due_date", "assignee_id
 
 
 def to_column_value(field: str, value):
+    """Convert a validated field value for storage. None clears labels and details."""
     if field == "labels":
-        return json.dumps(value)
+        return json.dumps(value or [])
     if field == "due_date" and value is not None:
         return value.isoformat() if isinstance(value, date) else date.fromisoformat(value).isoformat()
     if field == "details":
-        return value.strip()
+        return (value or "").strip()
     return value
 
 

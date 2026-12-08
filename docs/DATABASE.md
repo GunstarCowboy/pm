@@ -29,7 +29,7 @@ Deletes cascade from boards to members, columns, cards, comments, activity, and 
 
 ## Authentication
 
-`POST /api/auth/login` and `/api/auth/register` set an HttpOnly, SameSite=Lax `pm_session` cookie. Every other `/api` route except `/api/health` requires it and derives the user from the session, never from the URL. The frontend sends `credentials: "include"`; CORS allows credentials only for the local dev origins.
+`POST /api/auth/login` and `/api/auth/register` set an HttpOnly, SameSite=Lax `pm_session` cookie. Changing the password signs out the user's other sessions. Every other `/api` route except `/api/health` requires it and derives the user from the session, never from the URL. The frontend sends `credentials: "include"`; CORS allows credentials only for the local dev origins.
 
 ## Roles
 

@@ -251,7 +251,10 @@ def read_me(user: CurrentUser) -> User:
 
 @router.patch("/auth/me", response_model=User)
 def update_me(
-    request: ProfileUpdateRequest, user: CurrentUser, connection: Connection
+    request: ProfileUpdateRequest,
+    user: CurrentUser,
+    connection: Connection,
+    pm_session: Annotated[str | None, Cookie()] = None,
 ) -> User:
     with transaction(connection):
         if request.new_password is not None:
@@ -265,6 +268,11 @@ def update_me(
             connection.execute(
                 "UPDATE users SET password_hash = ? WHERE id = ?",
                 (hash_password(request.new_password), user.id),
+            )
+            # Sign out every other session; this one (already authenticated) stays.
+            connection.execute(
+                "DELETE FROM sessions WHERE user_id = ? AND token_hash != ?",
+                (user.id, hash_token(pm_session or "")),
             )
         if request.display_name is not None:
             connection.execute(
