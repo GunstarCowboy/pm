@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { useEffect, useRef, type ReactNode, type SVGProps } from "react";
+import { useEffect, useEffectEvent, useRef, type ReactNode, type SVGProps } from "react";
 import type { Priority, User } from "@/lib/kanban";
 
 // ---- Icons (24px stroke icons, decorative) ----
@@ -156,20 +156,23 @@ type ModalProps = {
 export const Modal = ({ title, onClose, children, size = "md" }: ModalProps) => {
   const panelRef = useRef<HTMLDivElement>(null);
 
+  const closeOnEscape = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      onClose();
+    }
+  });
+
+  // Runs once per open dialog: re-running it on every parent render would
+  // move focus away from whatever field the user is typing in.
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     panelRef.current?.focus();
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", handleKey);
+    document.addEventListener("keydown", closeOnEscape);
     return () => {
-      document.removeEventListener("keydown", handleKey);
+      document.removeEventListener("keydown", closeOnEscape);
       previous?.focus?.();
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div

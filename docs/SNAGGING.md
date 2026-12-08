@@ -34,14 +34,9 @@ The AI provider requirement was initially ambiguous across project guidance. The
 | Every Vitest test that touched `localStorage` failed with "Cannot read properties of undefined (reading 'clear')". | Node 26 defines a global `localStorage` that is `undefined` unless Node is started with `--localstorage-file` (it prints a warning saying so). Because the key already exists, Vitest does not install jsdom's `localStorage`. `node --no-webstorage` confirmed it. | `src/test/setup.ts` defines `globalThis.localStorage` as jsdom's, so tests work on any Node version without flags. |
 | Component test runs hung with no output and many worker processes. | `vi.mock("@/lib/api", () => import("@/test/api-mock"))`, and `api-mock` re-exported `ApiError` from `../lib/api`, which is the module being mocked. The factory waited on itself. | Moved `ApiError`/`errorMessage` to `src/lib/errors.ts`, which the mock imports directly. |
 | A card edit made in quick succession after another (details, then priority) was lost (found by Playwright). | `runMutation` was single-flight and returned `false` for a save requested while another was in flight, silently dropping it. | Saves now run through a promise queue in request order. Card dialog fields stay enabled while a save is pending; label controls remain disabled because they derive the new list from current state. A unit test covers the queue. |
+| Typing in the card dialog lost focus whenever the board re-rendered (for example after adding a label). React also warned "A component suspended inside an `act` scope" in one test. | `Modal`'s effect depended on `onClose`, which `KanbanBoard` recreates on every render. Each re-render re-ran the effect, refocusing the previous element and then the dialog panel. Instrumenting React's act queue showed the warning came from a synchronous `blur` of the "Add label" input during a commit, which re-entered the act flush. | The effect now runs once per dialog and reads `onClose` through `useEffectEvent`. A regression assertion that focus stays on the label input fails on the old code and passes now. |
 | Playwright never started its backend. | `playwright.config.ts` waited on `/api/hello`, which was removed in the 2026-12-08 cleanup. | Added `GET /api/health` and pointed the config at it. |
 | Ending dev servers with `pkill -f "port 8001"` killed the calling shell. | The pattern also matched the shell's own command line. | Stop servers by port (`fuser -k 8001/tcp`) or run them as tracked background tasks. |
-
-## Open Items
-
-| Issue | Evidence | Status |
-|---|---|---|
-| React warns "A component suspended inside an `act` scope, but the `act` call was not awaited" in one KanbanBoard test. | Bisecting the test showed the warning starts once the "add label + Enter" step runs inside the full board. The same step in an isolated `CardDetail` render produces no warning. All assertions pass. | Not yet root-caused; it appears to be a test-harness interaction rather than a behavior bug. |
 
 ## Tooling and Verification Limitations
 

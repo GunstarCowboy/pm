@@ -148,6 +148,9 @@ describe("KanbanBoard", () => {
 
     await userEvent.type(within(dialog).getByLabelText("Add label"), "research{Enter}");
     expect(api.updateCard).toHaveBeenLastCalledWith("board-1", "card-2", { labels: ["research"] });
+    // Saving re-renders the board; focus must stay where the user is typing.
+    await waitFor(() => expect(within(dialog).getByLabelText("Add label")).toHaveValue(""));
+    expect(within(dialog).getByLabelText("Add label")).toHaveFocus();
 
     const details = within(dialog).getByLabelText("Card details");
     await userEvent.type(details, "Interview five customers.");
