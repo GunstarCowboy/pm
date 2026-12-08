@@ -29,8 +29,15 @@ test("owner shares a board; roles control what collaborators can do", async ({ b
   const dialog = await share(owner.page, guest.username, "viewer");
   await dialog.getByRole("button", { name: "Done" }).click();
 
-  await openSharedBoard(guest.page, "Team roadmap");
+  // The guest is notified and can jump straight to the shared board.
+  await guest.page.reload();
+  await guest.page.getByRole("button", { name: "Notifications (1 unread)" }).click();
+  await guest.page
+    .getByRole("dialog", { name: "Notifications" })
+    .getByRole("button", { name: /shared “Team roadmap” with you as viewer/ })
+    .click();
   await expect(guest.page.getByRole("heading", { name: "Team roadmap" })).toBeVisible();
+  await expect(guest.page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
   await expect(guest.page.getByText("View only")).toBeVisible();
   await expect(guest.page.getByRole("button", { name: "Add a card" })).toHaveCount(0);
   await guest.page.getByRole("button", { name: "Open Shared task" }).click();

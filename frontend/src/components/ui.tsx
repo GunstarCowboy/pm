@@ -77,6 +77,9 @@ export const CheckIcon = icon(
 );
 export const ChevronLeftIcon = icon(<path d="m15 6-6 6 6 6" />);
 export const ChevronRightIcon = icon(<path d="m9 6 6 6-6 6" />);
+export const BellIcon = icon(
+  <path d="M6 9a6 6 0 1 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9ZM10 19a2 2 0 0 0 4 0" />
+);
 export const MenuIcon = icon(<path d="M4 6h16M4 12h16M4 18h16" />);
 export const SendIcon = icon(<path d="M5 12h14M13 6l6 6-6 6" />);
 export const DotsIcon = icon(

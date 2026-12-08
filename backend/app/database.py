@@ -255,7 +255,26 @@ def migrate_v2(connection: sqlite3.Connection) -> None:
     connection.execute("CREATE INDEX conversations_board_user ON conversations (board_id, user_id)")
 
 
-MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (migrate_v1, migrate_v2)
+def migrate_v3(connection: sqlite3.Connection) -> None:
+    """Per-user notifications for shares, role changes, assignments, and comments."""
+    connection.execute(
+        """
+        CREATE TABLE notifications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            actor_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+            board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+            card_id TEXT REFERENCES cards(id) ON DELETE SET NULL,
+            message TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            read_at TEXT
+        )
+        """
+    )
+    connection.execute("CREATE INDEX notifications_user ON notifications (user_id, id)")
+
+
+MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (migrate_v1, migrate_v2, migrate_v3)
 SCHEMA_VERSION = len(MIGRATIONS)
 
 

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import clsx from "clsx";
 import { KanbanBoard } from "@/components/KanbanBoard";
 import { MyWork } from "@/components/MyWork";
+import { NotificationBell } from "@/components/NotificationBell";
 import {
   Avatar,
   BoardIcon,
@@ -80,7 +81,14 @@ export const Workspace = ({ user, onUserChange, onSignOut }: WorkspaceProps) => 
         <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-yellow text-navy">
           <BoardIcon />
         </span>
-        Kanban Studio
+        <span className="flex-1">Kanban Studio</span>
+        <NotificationBell
+          onOpen={(boardId, cardId) => {
+            // The board list may not include a board shared moments ago.
+            void refreshBoards();
+            selectBoard(boardId, cardId);
+          }}
+        />
       </div>
 
       <div className="px-3">

@@ -2,7 +2,7 @@
 
 ## Status
 
-Schema version 2, implemented in Part 11. Version 1 (one board per user, Part 6) is described by the historical snapshot in [database-schema.json](./database-schema.json).
+Schema version 3 (v2 added accounts and sharing in Part 11; v3 added notifications). Version 1 (one board per user, Part 6) is described by the historical snapshot in [database-schema.json](./database-schema.json).
 
 ## Storage
 
@@ -17,6 +17,7 @@ SQLite at `DATABASE_PATH` (default `data/kanban.sqlite3`; `/data/kanban.sqlite3`
 - **columns**: `id`, `board_id`, `position`, `title`; unique `(board_id, position)`. Positions may have gaps after deletes; order is by position.
 - **cards**: `id`, `column_id`, `position`, `title`, `details`, `priority` (`low | medium | high | urgent` or null), `due_date` (ISO date or null), `assignee_id` (a board member or null), `labels` (JSON array text), timestamps; unique `(column_id, position)`. Card order is always written through `save_order`.
 - **comments**: `id`, `card_id`, `user_id`, `body`, `created_at`.
+- **notifications**: autoincrement `id`, `user_id` (recipient), `actor_id`, `board_id`, `card_id` (set null if the card is deleted), `message`, `created_at`, `read_at`. Created for shares, role changes, card assignments (REST or AI), and comments on a card assigned to you. Nobody is notified of their own actions.
 - **activity**: autoincrement `id`, `board_id`, `user_id` (nullable), `message`, `created_at`.
 - **conversations** / **messages**: AI chat history, one conversation per `(board_id, user_id)`.
 
@@ -49,6 +50,7 @@ Auth and users:
 - `POST /api/auth/login` `{username, password}`, `POST /api/auth/logout`, `GET /api/auth/me`.
 - `PATCH /api/auth/me` `{display_name?, current_password?, new_password?}`.
 - `GET /api/users?q=` finds up to 10 other users by username or display-name prefix.
+- `GET /api/me/notifications?limit=` returns `{unread, items}` (newest first) for boards the caller can still access. `POST /api/me/notifications/read` `{ids?}` marks those, or all, as read.
 - `GET /api/me/cards` lists open cards assigned to the caller on every board they can access, with board and column titles. A card in its board's last column counts as done and is left out. Ordered by due date (undated last), then priority.
 
 Boards (`/api/boards`):

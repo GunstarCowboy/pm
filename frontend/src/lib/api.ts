@@ -1,5 +1,6 @@
 import type {
   Activity,
+  AppNotification,
   AssignedCard,
   BoardData,
   BoardSummary,
@@ -87,6 +88,13 @@ export const searchUsers = (query: string) =>
   json<User[]>(`/users?q=${id(query)}`);
 
 export const listMyCards = () => json<AssignedCard[]>("/me/cards");
+
+export const listNotifications = () =>
+  json<{ unread: number; items: AppNotification[] }>("/me/notifications");
+
+export const markNotificationsRead = async (ids?: number[]) => {
+  await request("/me/notifications/read", { method: "POST", body: JSON.stringify(ids ? { ids } : {}) });
+};
 
 // ---- Boards ----
 

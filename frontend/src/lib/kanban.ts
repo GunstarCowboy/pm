@@ -58,6 +58,16 @@ export type AssignedCard = {
   column_title: string;
 };
 
+export type AppNotification = {
+  id: number;
+  actor: User | null;
+  board_id: string;
+  card_id: string | null;
+  message: string;
+  created_at: string;
+  read: boolean;
+};
+
 export type Comment = {
   id: string;
   card_id: string;

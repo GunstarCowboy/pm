@@ -279,7 +279,9 @@ def parse_ai_response(message) -> AIResponse:
         ) from None
 
 
-def apply_board_update(connection, board_id: str, update: BoardUpdate) -> None:
+def apply_board_update(
+    connection, board_id: str, update: BoardUpdate, actor_id: str | None = None
+) -> None:
     """Apply AI operations through the shared board helpers. Invalid references raise 422."""
     if len(update.operations) > MAX_OPERATIONS:
         raise HTTPException(
@@ -297,6 +299,7 @@ def apply_board_update(connection, board_id: str, update: BoardUpdate) -> None:
                     operation.title,
                     {"details": operation.details, **operation.attribute_changes()},
                     operation.position,
+                    actor_id=actor_id,
                 )
             case EditCardAction():
                 get_board_card(connection, board_id, operation.card_id, status=422)
@@ -304,7 +307,7 @@ def apply_board_update(connection, board_id: str, update: BoardUpdate) -> None:
                 for field in ("title", "details"):
                     if field in operation.model_fields_set and getattr(operation, field) is not None:
                         changes[field] = getattr(operation, field)
-                edit_card(connection, board_id, operation.card_id, changes)
+                edit_card(connection, board_id, operation.card_id, changes, actor_id=actor_id)
             case MoveCardAction():
                 card = get_board_card(connection, board_id, operation.card_id, status=422)
                 get_board_column(connection, board_id, operation.column_id, status=422)
@@ -371,7 +374,7 @@ async def chat_with_board(
     with transaction(connection):
         conversation_id = get_conversation(connection, board_id, user.id)
         if parsed.board_update is not None and parsed.board_update.operations:
-            apply_board_update(connection, board_id, parsed.board_update)
+            apply_board_update(connection, board_id, parsed.board_update, actor_id=user.id)
             count = len(parsed.board_update.operations)
             log_activity(
                 connection,

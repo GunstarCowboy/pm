@@ -104,6 +104,25 @@ class AssignedCard(BaseModel):
     column_title: str
 
 
+class NotificationResponse(BaseModel):
+    id: int
+    actor: User | None
+    board_id: str
+    card_id: str | None
+    message: str
+    created_at: str
+    read: bool
+
+
+class NotificationsResponse(BaseModel):
+    unread: int
+    items: list[NotificationResponse]
+
+
+class MarkReadRequest(RequestModel):
+    ids: list[int] | None = None
+
+
 class CommentResponse(BaseModel):
     id: str
     card_id: str
@@ -308,6 +327,43 @@ def log_activity(
     connection.execute("UPDATE boards SET updated_at = ? WHERE id = ?", (now, board_id))
 
 
+def notify(
+    connection: sqlite3.Connection,
+    user_id: str | None,
+    actor_id: str | None,
+    board_id: str,
+    message: str,
+    card_id: str | None = None,
+) -> None:
+    """Tell user_id about something actor_id did. Nobody is notified of their own actions."""
+    if user_id is None or user_id == actor_id:
+        return
+    connection.execute(
+        """
+        INSERT INTO notifications (user_id, actor_id, board_id, card_id, message, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (user_id, actor_id, board_id, card_id, message, utc_now()),
+    )
+
+
+def board_title(connection: sqlite3.Connection, board_id: str) -> str:
+    return connection.execute("SELECT title FROM boards WHERE id = ?", (board_id,)).fetchone()[0]
+
+
+def notify_assignment(
+    connection: sqlite3.Connection, board_id: str, card: CardResponse, actor_id: str | None
+) -> None:
+    notify(
+        connection,
+        card.assignee_id,
+        actor_id,
+        board_id,
+        f"assigned you “{card.title}” on {board_title(connection, board_id)}",
+        card.id,
+    )
+
+
 def row_to_card(row: sqlite3.Row) -> CardResponse:
     return CardResponse(
         id=row["id"],
@@ -451,8 +507,12 @@ def insert_card(
     title: str,
     fields: dict | None = None,
     position: int | None = None,
+    actor_id: str | None = None,
 ) -> CardResponse:
-    """Create a card. fields may hold details, priority, due_date, assignee_id, labels."""
+    """Create a card. fields may hold details, priority, due_date, assignee_id, labels.
+
+    The assignee (if any, and not actor_id) is notified.
+    """
     fields = {
         key: value
         for key, value in (fields or {}).items()
@@ -480,14 +540,26 @@ def insert_card(
     )
     card_ids.insert(position, card_id)
     save_order(connection, column_id, card_ids)
-    return load_card(connection, card_id)
+    card = load_card(connection, card_id)
+    notify_assignment(connection, board_id, card, actor_id)
+    return card
 
 
 def edit_card(
-    connection: sqlite3.Connection, board_id: str, card_id: str, changes: dict
+    connection: sqlite3.Connection,
+    board_id: str,
+    card_id: str,
+    changes: dict,
+    actor_id: str | None = None,
 ) -> CardResponse:
-    """Apply changes (a subset of EDITABLE_CARD_FIELDS); None clears optional fields."""
+    """Apply changes (a subset of EDITABLE_CARD_FIELDS); None clears optional fields.
+
+    A newly assigned user (other than actor_id) is notified.
+    """
     changes = {key: value for key, value in changes.items() if key in EDITABLE_CARD_FIELDS}
+    previous_assignee = connection.execute(
+        "SELECT assignee_id FROM cards WHERE id = ?", (card_id,)
+    ).fetchone()[0]
     if "assignee_id" in changes:
         check_assignee(connection, board_id, changes["assignee_id"])
     assignments = [f"{field} = ?" for field in changes]
@@ -496,7 +568,10 @@ def edit_card(
         f"UPDATE cards SET {', '.join(assignments + ['updated_at = ?'])} WHERE id = ?",
         (*values, utc_now(), card_id),
     )
-    return load_card(connection, card_id)
+    card = load_card(connection, card_id)
+    if card.assignee_id != previous_assignee:
+        notify_assignment(connection, board_id, card, actor_id)
+    return card
 
 
 def remove_card(
@@ -640,6 +715,13 @@ def add_member(
         log_activity(
             connection, board_id, user.id, f"shared the board with {invitee['display_name']} as {request.role}"
         )
+        notify(
+            connection,
+            invitee["id"],
+            user.id,
+            board_id,
+            f"shared “{board_title(connection, board_id)}” with you as {request.role}",
+        )
     return load_members(connection, board_id)
 
 
@@ -676,6 +758,13 @@ def update_member(
         )
         log_activity(
             connection, board_id, user.id, f"made {member['display_name']} {request.role}"
+        )
+        notify(
+            connection,
+            member_id,
+            user.id,
+            board_id,
+            f"made you {request.role} on “{board_title(connection, board_id)}”",
         )
     return load_members(connection, board_id)
 
@@ -821,6 +910,7 @@ def create_card(
             column_id,
             request.title,
             request.model_dump(exclude={"title"}),
+            actor_id=user.id,
         )
         log_activity(connection, board_id, user.id, f"added “{card.title}” to {column['title']}")
     return card
@@ -838,7 +928,11 @@ def update_card(
         require_role(connection, board_id, user.id, EDITORS)
         get_board_card(connection, board_id, card_id)
         card = edit_card(
-            connection, board_id, card_id, request.model_dump(include=request.model_fields_set)
+            connection,
+            board_id,
+            card_id,
+            request.model_dump(include=request.model_fields_set),
+            actor_id=user.id,
         )
         log_activity(connection, board_id, user.id, f"updated “{card.title}”")
     return card
@@ -928,6 +1022,10 @@ def add_comment(
             (comment_id, card_id, user.id, request.body, utc_now()),
         )
         log_activity(connection, board_id, user.id, f"commented on “{card['title']}”")
+        assignee = connection.execute(
+            "SELECT assignee_id FROM cards WHERE id = ?", (card_id,)
+        ).fetchone()[0]
+        notify(connection, assignee, user.id, board_id, f"commented on “{card['title']}”", card_id)
     return load_comments(connection, "comments.id", comment_id)[0]
 
 
@@ -1025,3 +1123,68 @@ def my_cards(user: CurrentUser, connection: Connection) -> list[AssignedCard]:
         )
         for row in rows
     ]
+
+
+@me_router.get("/notifications", response_model=NotificationsResponse)
+def my_notifications(
+    user: CurrentUser,
+    connection: Connection,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+) -> NotificationsResponse:
+    """Latest notifications on boards the user can still access, newest first."""
+    # Only notifications for boards the user can still open.
+    accessible = """
+        FROM notifications AS n
+        JOIN board_members AS m ON m.board_id = n.board_id AND m.user_id = n.user_id
+    """
+    rows = connection.execute(
+        f"""
+        SELECT n.*, actor.username, actor.display_name
+        {accessible}
+        LEFT JOIN users AS actor ON actor.id = n.actor_id
+        WHERE n.user_id = ? ORDER BY n.id DESC LIMIT ?
+        """,
+        (user.id, limit),
+    ).fetchall()
+    unread = connection.execute(
+        f"SELECT COUNT(*) {accessible} WHERE n.user_id = ? AND n.read_at IS NULL", (user.id,)
+    ).fetchone()[0]
+    return NotificationsResponse(
+        unread=unread,
+        items=[
+            NotificationResponse(
+                id=row["id"],
+                actor=User(id=row["actor_id"], username=row["username"], display_name=row["display_name"])
+                if row["actor_id"]
+                else None,
+                board_id=row["board_id"],
+                card_id=row["card_id"],
+                message=row["message"],
+                created_at=row["created_at"],
+                read=row["read_at"] is not None,
+            )
+            for row in rows
+        ],
+    )
+
+
+@me_router.post("/notifications/read", status_code=204)
+def mark_notifications_read(
+    request: MarkReadRequest, user: CurrentUser, connection: Connection
+) -> Response:
+    """Mark the given notifications (or all of them, if ids is omitted) as read."""
+    with transaction(connection):
+        if request.ids is None:
+            connection.execute(
+                "UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL",
+                (utc_now(), user.id),
+            )
+        else:
+            connection.execute(
+                """
+                UPDATE notifications SET read_at = ?
+                WHERE user_id = ? AND read_at IS NULL AND id IN (SELECT value FROM json_each(?))
+                """,
+                (utc_now(), user.id, json.dumps(request.ids)),
+            )
+    return Response(status_code=204)

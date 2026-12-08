@@ -154,6 +154,7 @@
 - [x] Columns can be added, deleted (at least one remains), and reordered.
 - [x] Cards gain priority, due date, assignee (board members only), and labels; card comments; per-board activity feed.
 - [x] AI chat per board and per user; the assistant can set the new card fields.
+- [x] Notifications (bell with unread badge) for shares, role changes, assignments, and comments on your cards.
 - [x] "My work" view: open cards assigned to you across all boards, grouped by due date, linking back to the card.
 - [x] Modern UI revamp (see Current UI Design Decisions) with search/priority/assignee filters and board stats.
 
@@ -161,5 +162,5 @@
 
 **Latest verification (2026-12-08):** All suites pass (an earlier 15-test Playwright run also passed 45/45 with `--repeat-each=3`). Desktop and 390px mobile layouts were checked by screenshot. Lint, TypeScript, and the static build pass. The Docker image builds and serves the app; login and board listing work through it.
 
-**Possible next steps:** card due-date reminders, board templates, and in-app notifications for shares and assignments.
+**Possible next steps:** card due-date reminders and board templates.
 
