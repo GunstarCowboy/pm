@@ -124,7 +124,9 @@ AI_OUTPUT_SCHEMA = AIResponse.model_json_schema()
 SYSTEM_PROMPT = (
     "You manage a Kanban board. Return only JSON matching the requested schema. "
     "Use only the board's current column and card IDs. Do not invent references. "
-    "For ordinary questions, return board_update as null."
+    "For ordinary questions, return board_update as null. "
+    "A board_update may contain at most 20 operations; if a request needs more, "
+    "do the first 20 and say what is left."
 )
 
 
@@ -195,6 +197,12 @@ def extract_text(message) -> str:
 
 
 def parse_ai_response(message) -> AIResponse:
+    if message.stop_reason == "refusal":
+        raise HTTPException(status_code=422, detail="The AI declined this request.")
+    if message.stop_reason == "max_tokens":
+        raise HTTPException(
+            status_code=502, detail="Anthropic response was cut off (max_tokens)"
+        )
     text = extract_text(message)
     if not text:
         raise HTTPException(status_code=502, detail="Anthropic returned an empty response")
@@ -357,11 +365,7 @@ async def check_anthropic_connectivity() -> str:
             detail="Anthropic connectivity check failed",
         ) from None
 
-    answer = "".join(
-        block.text
-        for block in message.content
-        if getattr(block, "type", None) == "text"
-    ).strip()
+    answer = extract_text(message)
     if not answer:
         raise HTTPException(
             status_code=502,

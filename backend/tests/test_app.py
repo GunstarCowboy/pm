@@ -34,13 +34,6 @@ async def test_root_serves_static_page(client):
     assert "<html" in response.text
 
 
-@pytest.mark.asyncio
-async def test_hello_api(client):
-    response = await client.get("/api/hello")
-
-    assert response.status_code == 200
-    assert response.json() == {"message": "Hello from FastAPI"}
-
 
 @pytest.mark.asyncio
 async def test_ai_chat_endpoint_returns_response_and_board(client, monkeypatch):

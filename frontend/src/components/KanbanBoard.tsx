@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -208,8 +208,6 @@ export const KanbanBoard = ({ onSignOut }: KanbanBoardProps) => {
       }
     );
 
-  const cardsById = useMemo(() => board?.cards ?? {}, [board?.cards]);
-
   if (isLoading) {
     return (
       <main
@@ -236,7 +234,7 @@ export const KanbanBoard = ({ onSignOut }: KanbanBoardProps) => {
     );
   }
 
-  const activeCard = activeCardId ? cardsById[activeCardId] : null;
+  const activeCard = activeCardId ? board.cards[activeCardId] : null;
   const isBusy = isSaving || isChatSending;
 
   return (

@@ -79,12 +79,31 @@ def test_structured_output_models_validate_and_reject_malformed():
 
 def test_parse_ai_response_rejects_malformed_json():
     message = SimpleNamespace(
-        content=[SimpleNamespace(type="text", text="{not json")]
+        stop_reason="end_turn",
+        content=[SimpleNamespace(type="text", text="{not json")],
     )
     with pytest.raises(HTTPException) as exc:
         parse_ai_response(message)
     assert exc.value.status_code == 502
     assert exc.value.detail == "Anthropic returned malformed structured output"
+
+
+@pytest.mark.parametrize(
+    ("stop_reason", "status_code", "detail"),
+    [
+        ("refusal", 422, "The AI declined this request."),
+        ("max_tokens", 502, "Anthropic response was cut off (max_tokens)"),
+    ],
+)
+def test_parse_ai_response_reports_stop_reason(stop_reason, status_code, detail):
+    message = SimpleNamespace(
+        stop_reason=stop_reason,
+        content=[SimpleNamespace(type="text", text='{"response": "partial')],
+    )
+    with pytest.raises(HTTPException) as exc:
+        parse_ai_response(message)
+    assert exc.value.status_code == status_code
+    assert exc.value.detail == detail
 
 
 def test_board_update_supports_multiple_operations(tmp_path):
@@ -292,7 +311,8 @@ class RecordingAnthropic:
     async def create(self, **kwargs):
         RecordingAnthropic.calls.append(kwargs)
         return SimpleNamespace(
-            content=[SimpleNamespace(type="text", text=RecordingAnthropic.reply)]
+            stop_reason="end_turn",
+            content=[SimpleNamespace(type="text", text=RecordingAnthropic.reply)],
         )
 
 

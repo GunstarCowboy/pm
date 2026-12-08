@@ -33,11 +33,6 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 app.include_router(board_router)
 
 
-@app.get("/api/hello")
-def hello():
-    return {"message": "Hello from FastAPI"}
-
-
 @app.get("/api/users/{user_id}/board/chat")
 def ai_chat_messages(user_id: str):
     return get_chat_messages(user_id)

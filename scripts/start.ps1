@@ -1,6 +1,9 @@
 $ErrorActionPreference = "Stop"
 
 Set-Location (Join-Path $PSScriptRoot "..")
+if (-not (Test-Path .env)) {
+  throw "Missing .env in $PWD; create it with ANTHROPIC_API_KEY first."
+}
 $dataPath = Join-Path $PWD "data"
 New-Item -ItemType Directory -Force -Path $dataPath | Out-Null
 docker build -t pm-mvp .
