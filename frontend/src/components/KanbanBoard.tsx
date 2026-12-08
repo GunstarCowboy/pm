@@ -289,7 +289,7 @@ export const KanbanBoard = ({
     <main aria-busy={isBusy} className="flex min-h-0 flex-1 flex-col">
       <header className="border-b border-stroke bg-surface px-5 pb-4 pt-5 md:px-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 max-sm:basis-full">
             <BoardTitle
               key={`${board.title}\n${board.description}`}
               title={board.title}
@@ -315,14 +315,14 @@ export const KanbanBoard = ({
               )}
             </button>
             <button type="button" className="btn-secondary" onClick={() => setPanel("share")}>
-              <ShareIcon /> Share
+              <ShareIcon /> <span className="max-sm:sr-only">Share</span>
             </button>
             <button type="button" className="btn-secondary" onClick={() => setPanel("activity")}>
-              <ActivityIcon /> Activity
+              <ActivityIcon /> <span className="max-sm:sr-only">Activity</span>
             </button>
             {editable && (
               <button type="button" className="btn-primary" onClick={() => setPanel("chat")}>
-                <SparkIcon /> Assistant
+                <SparkIcon /> <span className="max-sm:sr-only">Assistant</span>
               </button>
             )}
           </div>

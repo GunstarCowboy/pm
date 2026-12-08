@@ -6,7 +6,6 @@ import {
   CloseIcon,
   ErrorText,
   Modal,
-  PriorityBadge,
   SendIcon,
   TrashIcon,
 } from "@/components/ui";
@@ -133,7 +132,7 @@ export const CardDetail = ({
           />
         </div>
 
-        <aside className="space-y-4">
+        <aside className="space-y-4 max-md:order-first">
           <Field label="Status">
             <select
               aria-label="Status"
@@ -166,11 +165,6 @@ export const CardDetail = ({
                 </option>
               ))}
             </select>
-            {card.priority && (
-              <div className="mt-1.5">
-                <PriorityBadge priority={card.priority} />
-              </div>
-            )}
           </Field>
           <Field label="Assignee">
             <select
