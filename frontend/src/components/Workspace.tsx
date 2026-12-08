@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import clsx from "clsx";
 import { KanbanBoard } from "@/components/KanbanBoard";
+import { MyWork } from "@/components/MyWork";
 import {
   Avatar,
   BoardIcon,
+  CheckIcon,
   ErrorText,
   LogoutIcon,
   MenuIcon,
@@ -31,6 +33,8 @@ export const Workspace = ({ user, onUserChange, onSignOut }: WorkspaceProps) => 
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"new-board" | "profile" | null>(null);
   const [isNavOpen, setIsNavOpen] = useState(false);
+  const [view, setView] = useState<"board" | "my-work">("board");
+  const [cardToOpen, setCardToOpen] = useState<string | null>(null);
 
   const applyBoards = useCallback((next: BoardSummary[]) => {
     setBoards(next);
@@ -56,7 +60,9 @@ export const Workspace = ({ user, onUserChange, onSignOut }: WorkspaceProps) => 
     listBoards().then(applyBoards, showError);
   }, [applyBoards]);
 
-  const selectBoard = (boardId: string) => {
+  const selectBoard = (boardId: string, cardId: string | null = null) => {
+    setView("board");
+    setCardToOpen(cardId);
     setSelectedId(boardId);
     localStorage.setItem(LAST_BOARD_KEY, boardId);
     setIsNavOpen(false);
@@ -87,9 +93,36 @@ export const Workspace = ({ user, onUserChange, onSignOut }: WorkspaceProps) => 
         </button>
       </div>
 
+      <div className="mt-3 px-3">
+        <button
+          type="button"
+          onClick={() => {
+            setView("my-work");
+            setIsNavOpen(false);
+          }}
+          aria-current={view === "my-work" ? "page" : undefined}
+          className={clsx(
+            "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition",
+            view === "my-work" ? "bg-white/15 text-white" : "hover:bg-white/5"
+          )}
+        >
+          <CheckIcon /> My work
+        </button>
+      </div>
+
       <div className="scrollbar-thin mt-4 flex-1 space-y-5 overflow-y-auto px-3 pb-4">
-        <BoardGroup title="My boards" boards={owned} selectedId={selectedId} onSelect={selectBoard} />
-        <BoardGroup title="Shared with me" boards={shared} selectedId={selectedId} onSelect={selectBoard} />
+        <BoardGroup
+          title="My boards"
+          boards={owned}
+          selectedId={view === "board" ? selectedId : null}
+          onSelect={selectBoard}
+        />
+        <BoardGroup
+          title="Shared with me"
+          boards={shared}
+          selectedId={view === "board" ? selectedId : null}
+          onSelect={selectBoard}
+        />
       </div>
 
       <div className="flex items-center gap-3 border-t border-white/10 px-4 py-4">
@@ -156,13 +189,15 @@ export const Workspace = ({ user, onUserChange, onSignOut }: WorkspaceProps) => 
             Loading boards...
           </p>
         )}
-        {boards !== null && selectedId === null && (
+        {view === "my-work" && <MyWork onOpenCard={selectBoard} />}
+        {view === "board" && boards !== null && selectedId === null && (
           <EmptyState onCreate={() => setDialog("new-board")} />
         )}
-        {selectedId && (
+        {view === "board" && selectedId && (
           <KanbanBoard
-            key={selectedId}
+            key={`${selectedId}:${cardToOpen ?? ""}`}
             boardId={selectedId}
+            initialCardId={cardToOpen}
             user={user}
             onBoardsChanged={refreshBoards}
           />

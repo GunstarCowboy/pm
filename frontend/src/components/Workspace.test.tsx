@@ -70,6 +70,30 @@ describe("Workspace", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("opens My work and jumps from a card to its board with the card open", async () => {
+    vi.mocked(api.listMyCards).mockResolvedValue([
+      {
+        card: makeBoard().cards["card-3"],
+        board_id: "board-2",
+        board_title: "Launch",
+        column_id: "col-progress",
+        column_title: "In Progress",
+      },
+    ]);
+    vi.mocked(api.listComments).mockResolvedValue([]);
+    renderWorkspace();
+    await screen.findByLabelText("Board title");
+
+    await userEvent.click(screen.getByRole("button", { name: "My work" }));
+    expect(screen.getByRole("button", { name: "My work" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: /Project Board/ })).not.toHaveAttribute("aria-current");
+    await userEvent.click(await screen.findByRole("button", { name: /Design card layout/ }));
+
+    expect(await screen.findByRole("dialog", { name: "Card: Design card layout" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Board title")).toHaveValue("Launch");
+    expect(api.getBoard).toHaveBeenLastCalledWith("board-2");
+  });
+
   it("shows an empty state when the user has no boards", async () => {
     vi.mocked(api.listBoards).mockResolvedValue([]);
     renderWorkspace();

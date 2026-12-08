@@ -198,3 +198,35 @@ async def test_comments_lifecycle(client, shared_with):
     await client.post(f"{BOARD}/cards/card-2/comments", json={"body": "bye"})
     await client.delete(f"{BOARD}/cards/card-2")
     assert (await client.get(f"{BOARD}/cards/card-2/comments")).status_code == 404
+
+
+async def test_my_cards_lists_open_assigned_cards_across_boards(client, shared_with):
+    editor = await shared_with("eddie")
+    eddie = editor.user["id"]
+    other_board = (await editor.get("/api/boards")).json()
+    own_board_id = next(b["id"] for b in other_board if b["role"] == "owner")
+    own_board = (await editor.get(f"/api/boards/{own_board_id}")).json()
+
+    await client.patch(f"{BOARD}/cards/card-1", json={"assignee_id": eddie, "due_date": "2030-01-02"})
+    await client.patch(f"{BOARD}/cards/card-2", json={"assignee_id": eddie, "priority": "urgent"})
+    await client.patch(f"{BOARD}/cards/card-3", json={"assignee_id": eddie, "due_date": "2029-06-01"})
+    await client.patch(f"{BOARD}/cards/card-7", json={"assignee_id": eddie})  # in Done: excluded
+    await client.patch(f"{BOARD}/cards/card-4", json={"assignee_id": "user-1"})  # someone else
+    mine = await editor.post(
+        f"/api/boards/{own_board_id}/columns/{own_board['columns'][0]['id']}/cards",
+        json={"title": "Personal task", "assignee_id": eddie, "priority": "low"},
+    )
+    assert mine.status_code == 201
+
+    items = (await editor.get("/api/me/cards")).json()
+    assert [(i["card"]["title"], i["board_title"], i["column_title"]) for i in items] == [
+        ("Prototype analytics view", "Project Board", "Discovery"),
+        ("Align roadmap themes", "Project Board", "Backlog"),
+        ("Gather customer signals", "Project Board", "Backlog"),
+        ("Personal task", "My first board", "Backlog"),
+    ]
+    assert items[0]["board_id"] == "board-1" and items[0]["column_id"] == "col-discovery"
+
+    # Losing access to a board removes its cards (and the assignment) from the list.
+    await client.delete(f"{BOARD}/members/{eddie}")
+    assert [i["card"]["title"] for i in (await editor.get("/api/me/cards")).json()] == ["Personal task"]

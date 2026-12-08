@@ -17,6 +17,7 @@
 - `src/components/Workspace.tsx` is the app shell: sidebar of owned and shared boards, new-board and account-settings dialogs, and the selected board (remembered in `localStorage`).
 - `src/components/KanbanBoard.tsx` owns board state, the save queue (`runMutation`), filters, drag-and-drop, and opens the dialogs and drawers.
 - `src/components/KanbanColumn.tsx` and `KanbanCard.tsx` render columns (inline rename, quick add, delete) and card summaries; clicking a card opens `CardDetail.tsx` (fields, labels, comments).
+- `src/components/MyWork.tsx` lists the user's open assigned cards across boards, grouped by due date; clicking one opens the board with that card's dialog (`KanbanBoard`'s `initialCardId`).
 - `src/components/ShareDialog.tsx`, `ActivityDrawer.tsx`, and `BoardChat.tsx` handle sharing, the activity feed, and the AI assistant.
 - `src/components/ui.tsx` contains icons, `Avatar`, `PriorityBadge`, `Modal`, `Drawer`, and `ErrorText`.
 - `src/lib/api.ts` wraps every backend endpoint; `src/lib/errors.ts` holds `ApiError`/`errorMessage`; `src/lib/kanban.ts` holds types, filters, date helpers, and `moveCard`.

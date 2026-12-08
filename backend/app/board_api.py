@@ -13,6 +13,7 @@ from app.auth import Connection, CurrentUser, User, create_board
 from app.database import transaction, utc_now
 
 router = APIRouter(prefix="/api/boards", tags=["boards"])
+me_router = APIRouter(prefix="/api/me", tags=["me"])
 
 Role = Literal["owner", "editor", "viewer"]
 Priority = Literal["low", "medium", "high", "urgent"]
@@ -93,6 +94,14 @@ class BoardSummary(BaseModel):
     card_count: int
     done_count: int
     updated_at: str
+
+
+class AssignedCard(BaseModel):
+    card: CardResponse
+    board_id: str
+    board_title: str
+    column_id: str
+    column_title: str
 
 
 class CommentResponse(BaseModel):
@@ -936,6 +945,46 @@ def list_activity(
             user=User(id=row["user_id"], username=row["username"], display_name=row["display_name"])
             if row["user_id"]
             else None,
+        )
+        for row in rows
+    ]
+
+
+# ---- Cross-board views ----
+
+
+@me_router.get("/cards", response_model=list[AssignedCard])
+def my_cards(user: CurrentUser, connection: Connection) -> list[AssignedCard]:
+    """Open cards assigned to the user on boards they can access.
+
+    A card counts as open unless it sits in its board's last column (Done).
+    Ordered by due date (undated last), then priority, then title.
+    """
+    rows = connection.execute(
+        """
+        SELECT cards.*,
+               (SELECT COUNT(*) FROM comments WHERE comments.card_id = cards.id) AS comment_count,
+               columns.title AS column_title, boards.id AS board_id, boards.title AS board_title
+        FROM cards
+        JOIN columns ON columns.id = cards.column_id
+        JOIN boards ON boards.id = columns.board_id
+        JOIN board_members ON board_members.board_id = boards.id AND board_members.user_id = ?
+        WHERE cards.assignee_id = ?
+          AND columns.position < (SELECT MAX(position) FROM columns AS last WHERE last.board_id = boards.id)
+        ORDER BY cards.due_date IS NULL, cards.due_date,
+                 CASE cards.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2
+                                     WHEN 'low' THEN 3 ELSE 4 END,
+                 cards.title
+        """,
+        (user.id, user.id),
+    ).fetchall()
+    return [
+        AssignedCard(
+            card=row_to_card(row),
+            board_id=row["board_id"],
+            board_title=row["board_title"],
+            column_id=row["column_id"],
+            column_title=row["column_title"],
         )
         for row in rows
     ]

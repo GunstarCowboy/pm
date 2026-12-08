@@ -55,18 +55,25 @@ type KanbanBoardProps = {
   boardId: string;
   user: User;
   onBoardsChanged: () => void;
+  /** Open this card's detail dialog once the board loads. */
+  initialCardId?: string | null;
 };
 
 type Panel = "chat" | "activity" | "share" | null;
 
-export const KanbanBoard = ({ boardId, user, onBoardsChanged }: KanbanBoardProps) => {
+export const KanbanBoard = ({
+  boardId,
+  user,
+  onBoardsChanged,
+  initialCardId = null,
+}: KanbanBoardProps) => {
   const [board, setBoard] = useState<BoardData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isChatSending, setIsChatSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
-  const [openCardId, setOpenCardId] = useState<string | null>(null);
+  const [openCardId, setOpenCardId] = useState<string | null>(initialCardId);
   const [panel, setPanel] = useState<Panel>(null);
   const [filter, setFilter] = useState<CardFilter>(emptyFilter);
   const pendingRef = useRef(0);

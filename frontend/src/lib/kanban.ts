@@ -50,6 +50,14 @@ export type BoardSummary = {
   updated_at: string;
 };
 
+export type AssignedCard = {
+  card: Card;
+  board_id: string;
+  board_title: string;
+  column_id: string;
+  column_title: string;
+};
+
 export type Comment = {
   id: string;
   card_id: string;

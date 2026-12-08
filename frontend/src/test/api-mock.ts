@@ -14,6 +14,7 @@ export const logout = vi.fn();
 export const updateProfile = vi.fn();
 export const searchUsers = vi.fn();
 export const listBoards = vi.fn();
+export const listMyCards = vi.fn();
 export const createBoard = vi.fn();
 export const getBoard = vi.fn();
 export const updateBoard = vi.fn();

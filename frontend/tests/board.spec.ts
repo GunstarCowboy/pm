@@ -131,3 +131,22 @@ test("filters cards by search text", async ({ page }) => {
   await page.getByRole("button", { name: "Clear" }).click();
   await expect(card(page, "Alpha task")).toBeVisible();
 });
+
+test("lists my assigned cards in My work and opens them on their board", async ({ page }) => {
+  await addCard(page, "Discovery", "Mine to do");
+  await page.getByRole("button", { name: "Open Mine to do" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Assignee").selectOption({ index: 1 });
+  await dialog.getByLabel("Due date").fill("2031-02-03");
+  await expect(card(page, "Mine to do").getByText("Feb 3")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "My work" }).click();
+  await expect(page.getByRole("heading", { name: "My work" })).toBeVisible();
+  const later = page.getByRole("region", { name: "Later" });
+  await expect(later.getByText("My first board · Discovery")).toBeVisible();
+
+  await later.getByRole("button", { name: /Mine to do/ }).click();
+  await expect(page.getByRole("dialog", { name: "Card: Mine to do" })).toBeVisible();
+  await expect(page.getByLabel("Board title")).toHaveValue("My first board");
+});

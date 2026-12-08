@@ -154,6 +154,7 @@
 - [x] Columns can be added and deleted (at least one remains).
 - [x] Cards gain priority, due date, assignee (board members only), and labels; card comments; per-board activity feed.
 - [x] AI chat per board and per user; the assistant can set the new card fields.
+- [x] "My work" view: open cards assigned to you across all boards, grouped by due date, linking back to the card.
 - [x] Modern UI revamp (see Current UI Design Decisions) with search/priority/assignee filters and board stats.
 
 **Tests:** Backend: 74 pytest tests across auth, boards/sharing, cards/comments, database migrations, and AI (99% line coverage with `--cov=app`). Frontend: 62 Vitest tests (about 96% of component lines) and 15 independent Playwright tests covering auth, board editing, drag-and-drop with rollback, and a two-browser sharing flow.

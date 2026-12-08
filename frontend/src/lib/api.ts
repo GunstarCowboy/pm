@@ -1,5 +1,6 @@
 import type {
   Activity,
+  AssignedCard,
   BoardData,
   BoardSummary,
   Card,
@@ -84,6 +85,8 @@ export const updateProfile = (changes: {
 
 export const searchUsers = (query: string) =>
   json<User[]>(`/users?q=${id(query)}`);
+
+export const listMyCards = () => json<AssignedCard[]>("/me/cards");
 
 // ---- Boards ----
 

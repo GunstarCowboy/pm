@@ -49,6 +49,7 @@ Auth and users:
 - `POST /api/auth/login` `{username, password}`, `POST /api/auth/logout`, `GET /api/auth/me`.
 - `PATCH /api/auth/me` `{display_name?, current_password?, new_password?}`.
 - `GET /api/users?q=` finds up to 10 other users by username or display-name prefix.
+- `GET /api/me/cards` lists open cards assigned to the caller on every board they can access, with board and column titles. A card in its board's last column counts as done and is left out. Ordered by due date (undated last), then priority.
 
 Boards (`/api/boards`):
 - `GET` lists the user's boards with role, owner, member/card/done counts. `POST {title, description?}` creates one with the five default columns.
