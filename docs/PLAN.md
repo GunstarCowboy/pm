@@ -3,18 +3,16 @@
 ## Scope
 
 - Next.js frontend, Python FastAPI backend, SQLite database, and Docker packaging.
-- One hardcoded MVP user (`user` / `password`) and one board per user.
-- Five fixed columns, including ability to rename them.
-- Cards support create, edit, delete, and drag-and-drop move.
+- Parts 1-10 delivered the original MVP: one hardcoded user (`user` / `password`), one board, five renamable columns, card CRUD and drag-and-drop, and an AI chat.
+- Part 11 extends it into a multi-user project management app: real accounts, any number of boards per user, sharing with roles, richer cards, comments, and an activity feed. The demo `user` / `password` account and its board are kept.
 - Anthropic Claude Sonnet 5.5 powers a backend chat endpoint. Use the Anthropic catalog identifier supplied by the user: `claude-sonnet-5-5`.
 - API keys come from `.env` at the project root.
 
 ## Current UI Design Decisions
 
-- The user-approved redesign uses [candidate.css](../frontend/src/app/candidate.css) as visual inspiration; that candidate file is not imported or modified.
-- Use Georgia/Times typography, warm paper surfaces, and muted olive, lavender, and plum accents. The concrete design tokens are in [globals.css](../frontend/src/app/globals.css).
-- Keep the board responsive and retain its existing interactions. Do not copy the candidate's fixed-width/float layout or depend on its remote image assets.
-- Card actions use pencil and trash icons with accessible button names; do not restore the former “Edit” and “Remove” labels.
+- Part 11 replaced the earlier Georgia/warm-paper look (inspired by [candidate.css](../frontend/src/app/candidate.css), which remains unused) with a modern design built on the AGENTS.md palette: navy sidebar, yellow accents, blue links/focus, purple primary buttons, system sans-serif type. Tokens and shared `.field`/`.btn-*` classes live in [globals.css](../frontend/src/app/globals.css) inside `@layer base`/`@layer components` so Tailwind utilities can override them (see [SNAGGING.md](./SNAGGING.md)).
+- Layout: a sidebar lists "My boards" and "Shared with me"; the board fills the rest. The AI assistant and the activity feed open as right-hand drawers, and card details, sharing, new-board, and account settings use modal dialogs. This keeps the board full-width (an earlier lesson).
+- Cards on the board are compact summaries (labels, title, two-line details, priority, due date, comment count, assignee). All editing happens in the card dialog, which saves each field as it changes.
 
 ## Part 1: Planning
 
@@ -63,7 +61,7 @@
 - [x] Add an explicit sign-out action.
 - [x] Keep the implementation simple and suitable for replacing with real authentication later.
 
-**Security boundary:** Sign-in is a client-side MVP demo gate, not server-side authentication or API authorization. Secure multi-user use requires server-validated authentication and deriving identity from the authenticated request; see [DATABASE.md](./DATABASE.md#authentication-boundary).
+**Security boundary:** In Parts 4-10, sign-in was a client-side demo gate only. Part 11 replaced it with server-side sessions; see [DATABASE.md](./DATABASE.md#authentication).
 
 **Tests:** Valid login succeeds; invalid credentials fail; unauthenticated board access is blocked; logout returns to sign-in; unit and Playwright coverage.
 
@@ -146,3 +144,21 @@
 **Tests:** Component tests for chat rendering and submission; mocked structured-update tests; E2E tests for chat response and automatic board refresh.
 
 **Success criteria:** Users can chat naturally, AI-requested card changes appear immediately, and ordinary chat responses do not mutate the board.
+
+## Part 11: Multi-User Project Management
+
+- [x] Server-side authentication: scrypt password hashes, HttpOnly session cookies, register/login/logout, profile and password changes. The API derives identity from the session, closing the Part 4 security gap.
+- [x] Schema v2 migration that preserves existing v1 data (verified on a copy of the real `data/kanban.sqlite3`).
+- [x] Multiple boards per user with create, rename, describe, and delete.
+- [x] Sharing with owner/editor/viewer roles, user search, role changes, removal, and leaving.
+- [x] Columns can be added and deleted (at least one remains).
+- [x] Cards gain priority, due date, assignee (board members only), and labels; card comments; per-board activity feed.
+- [x] AI chat per board and per user; the assistant can set the new card fields.
+- [x] Modern UI revamp (see Current UI Design Decisions) with search/priority/assignee filters and board stats.
+
+**Tests:** Backend: 74 pytest tests across auth, boards/sharing, cards/comments, database migrations, and AI (99% line coverage with `--cov=app`). Frontend: 62 Vitest tests (about 96% of component lines) and 15 independent Playwright tests covering auth, board editing, drag-and-drop with rollback, and a two-browser sharing flow.
+
+**Latest verification (2026-12-08):** All suites pass; the Playwright suite passed 45/45 with `--repeat-each=3`. Lint, TypeScript, and the static build pass. The Docker image builds and serves the app; login and board listing work through it.
+
+**Possible next steps:** column reordering, card due-date reminders, board templates, and in-app notifications for shares and assignments.
+

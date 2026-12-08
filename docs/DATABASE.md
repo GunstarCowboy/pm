@@ -1,55 +1,64 @@
-# Database Proposal
+# Database and API
 
 ## Status
 
-Approved and implemented in Part 6.
+Schema version 2, implemented in Part 11. Version 1 (one board per user, Part 6) is described by the historical snapshot in [database-schema.json](./database-schema.json).
 
 ## Storage
 
-Use SQLite in a local data directory, with the database path configurable by `DATABASE_PATH`. The start scripts mount the repository's `data/` folder at `/data` in Docker and use `/data/kanban.sqlite3`, so replacing the container does not erase board data. Enable SQLite foreign keys on every connection and use transactions for board mutations.
+SQLite at `DATABASE_PATH` (default `data/kanban.sqlite3`; `/data/kanban.sqlite3` in Docker via the start scripts' bind mount). Every connection enables foreign keys and a 5 s busy timeout. Writes go through the `transaction()` helper (`BEGIN IMMEDIATE`).
 
-The JSON Schema in [database-schema.json](./database-schema.json) describes a logical snapshot of the normalized records. It is not the API response shape or executable SQL. The API can map the normalized rows to the frontend board model (`columns` with ordered `cardIds`, plus a `cards` map).
+## Tables (v2)
 
-## Proposed Tables
+- **users**: `id`, unique `username` (lowercase, 3-32 of `a-z0-9._-`), `display_name`, `password_hash` (scrypt, salted), `created_at`.
+- **sessions**: `token_hash` (SHA-256 of the cookie token), `user_id`, `created_at`, `expires_at` (30 days). Expired rows are pruned on login.
+- **boards**: `id`, `title`, `description`, `created_at`, `updated_at` (bumped by every logged change).
+- **board_members**: `(board_id, user_id)` primary key, `role` in `owner | editor | viewer`. Each board has exactly one owner, enforced by the API.
+- **columns**: `id`, `board_id`, `position`, `title`; unique `(board_id, position)`. Positions may have gaps after deletes; order is by position.
+- **cards**: `id`, `column_id`, `position`, `title`, `details`, `priority` (`low | medium | high | urgent` or null), `due_date` (ISO date or null), `assignee_id` (a board member or null), `labels` (JSON array text), timestamps; unique `(column_id, position)`. Card order is always written through `save_order`.
+- **comments**: `id`, `card_id`, `user_id`, `body`, `created_at`.
+- **activity**: autoincrement `id`, `board_id`, `user_id` (nullable), `message`, `created_at`.
+- **conversations** / **messages**: AI chat history, one conversation per `(board_id, user_id)`.
 
-- **users**: `id` primary key, unique `username`, `created_at`. The MVP seeds the `user` account. Do not store the hardcoded demo password in plaintext or in this database.
-- **boards**: `id` primary key, `user_id` foreign key to `users`, `title`, `created_at`, `updated_at`. A unique constraint on `user_id` enforces one board per user.
-- **columns**: `id` primary key, `board_id` foreign key to `boards`, `position`, `title`. Enforce unique `(board_id, position)` and non-negative positions.
-- **cards**: `id` primary key, `column_id` foreign key to `columns`, `position`, `title`, `details`, `created_at`, `updated_at`. Enforce unique `(column_id, position)` and non-negative positions.
-- **conversations**: `id` primary key, `board_id` foreign key to `boards`, `created_at`, `updated_at`.
-- **messages**: `id` primary key, `conversation_id` foreign key to `conversations`, `position`, `role`, `content`, `created_at`. Restrict `role` to `user` or `assistant`; use the position to preserve conversation order.
+Deletes cascade from boards to members, columns, cards, comments, activity, and conversations. Removing a member clears their card assignments on that board.
 
-Use cascading deletes from user to board and from board to its columns and conversations; cascade cards from columns and messages from conversations. Every board read or write must be scoped through the owning user. Card ordering is represented by `position`; moving a card updates source and destination positions in one transaction.
+## Migrations
 
-## Board Rules and Seed Data
+`MIGRATIONS` in `backend/app/database.py` is an ordered tuple; `PRAGMA user_version` records how many have run. A new database runs every migration (v1 creates and seeds the demo user `user` / board `board-1`; v2 sets the demo password to `password`). Each migration runs in its own transaction with foreign keys off (required for the v2 `boards` table rebuild) and must pass `PRAGMA foreign_key_check` before the version advances. A database newer than the code is refused. Never drop or recreate an existing database; add a new migration instead.
 
-- Seed exactly five columns, with positions `0` through `4`, for each new board.
-- Columns can be renamed, but the MVP does not create, delete, reorder, or move columns.
-- Cards can be created, edited, deleted, reordered, and moved between the board's columns.
-- Store IDs as text to support the current frontend identifiers and future generated IDs.
-- Conversations and messages are stored per board; an empty conversation/message set is valid.
+## Authentication
 
-The database constraints enforce key relationships and unique positions. The backend additionally validates the five-column rule and that card moves stay within the same user's board.
+`POST /api/auth/login` and `/api/auth/register` set an HttpOnly, SameSite=Lax `pm_session` cookie. Every other `/api` route except `/api/health` requires it and derives the user from the session, never from the URL. The frontend sends `credentials: "include"`; CORS allows credentials only for the local dev origins.
 
-## Initialization and Migrations
+## Roles
 
-Create the database file and parent directory when missing, then initialize the tables and seed the MVP user and demo board once. Use SQLite's `PRAGMA user_version` for a small, ordered set of SQL migrations. Apply each migration in a transaction and only advance the version after it succeeds; never drop and recreate an existing database during startup.
+| Action | Owner | Editor | Viewer |
+|---|---|---|---|
+| View board, members, activity, comments | yes | yes | yes |
+| Comment; delete own comments | yes | yes | yes |
+| Edit board details, columns, cards; use the AI chat | yes | yes | no |
+| Delete any comment, share, change roles, remove members, delete board | yes | no | no |
+| Leave the board | no | yes | yes |
 
-The backend currently initializes schema version 1 during FastAPI startup, seeds the demo user/board, and refuses an unknown schema version rather than overwriting the database.
+Boards the user cannot access return 404 (existence is not revealed); insufficient role returns 403.
 
-## Board API
+## API
 
-- `GET /api/users/{user_id}/board` reads the user's board.
-- `PATCH /api/users/{user_id}/board/columns/{column_id}` renames a column with `{"title":"..."}`.
-- `POST /api/users/{user_id}/board/columns/{column_id}/cards` creates a card with `{"title":"...","details":"..."}`.
-- `PATCH /api/users/{user_id}/board/cards/{card_id}` updates a card's title and/or details.
-- `DELETE /api/users/{user_id}/board/cards/{card_id}` deletes a card.
-- `PATCH /api/users/{user_id}/board/cards/{card_id}/move` moves or reorders a card with `{"column_id":"...","position":0}`; omit `position` to append.
-- `GET /api/users/{user_id}/board/chat` returns the board's stored conversation as `[{"role":"user"|"assistant","content":"..."}]`, oldest first.
-- `POST /api/users/{user_id}/board/chat` sends `{"question":"..."}` to the AI, applies any card changes it returns in one transaction, stores the question and answer, and returns `{"response":"...","board":{...}}`.
+Auth and users:
+- `POST /api/auth/register` `{username, password, display_name?}` creates the user and a starter board.
+- `POST /api/auth/login` `{username, password}`, `POST /api/auth/logout`, `GET /api/auth/me`.
+- `PATCH /api/auth/me` `{display_name?, current_password?, new_password?}`.
+- `GET /api/users?q=` finds up to 10 other users by username or display-name prefix.
 
-The board response preserves the frontend model by returning ordered columns with `cardIds` and a card map keyed by ID. Unknown users, boards, columns, and cards return `404`; invalid request data or positions return `422`.
+Boards (`/api/boards`):
+- `GET` lists the user's boards with role, owner, member/card/done counts. `POST {title, description?}` creates one with the five default columns.
+- `GET|PATCH|DELETE /{board_id}`. The board response is `{id, title, description, role, columns: [{id, title, cardIds}], cards: {id: card}, members: [...]}`.
+- `GET|POST /{board_id}/members` (`POST {username, role}`), `PATCH|DELETE /{board_id}/members/{user_id}`.
+- `POST /{board_id}/columns`, `PATCH|DELETE /{board_id}/columns/{column_id}` (a board keeps at least one column).
+- `POST /{board_id}/columns/{column_id}/cards`, `PATCH|DELETE /{board_id}/cards/{card_id}`. `PATCH` is partial; `null` clears optional fields.
+- `PATCH /{board_id}/cards/{card_id}/move` `{column_id, position?}` returns the whole board.
+- `GET|POST /{board_id}/cards/{card_id}/comments`, `DELETE .../comments/{comment_id}`.
+- `GET /{board_id}/activity?limit=` (newest first, max 200).
+- `GET|POST /{board_id}/chat` reads or extends the caller's private AI conversation for the board.
 
-## Authentication Boundary
-
-The current sign-in is a client-side demo gate, not server-side authentication. It must not be treated as an authorization boundary for API access. The MVP backend can seed a single user for local use, but real multi-user support requires server-validated authentication and deriving the user identity from the authenticated request rather than trusting a user ID supplied by the browser.
+Invalid input returns 422, unknown IDs 404.

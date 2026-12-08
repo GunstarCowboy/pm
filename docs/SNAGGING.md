@@ -26,6 +26,23 @@ The AI provider requirement was initially ambiguous across project guidance. The
 | The three E2E drag tests failed once the suite could run. | The test drag helper used raw mouse coordinates without scrolling. Since the chat panel moved below the header, the cards start below the 720px viewport (card at y=731), so the mouse was pressed outside the page and no drag or move request happened. | The helper now scrolls the card into view before dragging. All 9 E2E tests pass. |
 | Concurrent board requests returned 500 errors. | The synchronous `get_connection` dependency and the endpoint can run on different thread-pool threads, and `sqlite3` rejects connections used from another thread. 198 of 200 concurrent reads failed; sequential reads all passed. | `connect_database` passes `check_same_thread=False` (each request still has its own connection). A concurrent-read regression test was added. |
 
+## Part 11 (2026-12-08)
+
+| Issue | Root cause | Fix and outcome |
+|---|---|---|
+| Board and column titles rendered at body size and color after the redesign. | `globals.css` set `input { font: inherit; color: inherit }` outside any cascade layer. Unlayered CSS beats Tailwind 4's `@layer utilities`, so `text-2xl` and `text-navy` on inputs were ignored. | Moved base rules into `@layer base` and the shared `.field`/`.btn-*` classes into `@layer components`. Screenshots confirmed the fix. |
+| Every Vitest test that touched `localStorage` failed with "Cannot read properties of undefined (reading 'clear')". | Node 26 defines a global `localStorage` that is `undefined` unless Node is started with `--localstorage-file` (it prints a warning saying so). Because the key already exists, Vitest does not install jsdom's `localStorage`. `node --no-webstorage` confirmed it. | `src/test/setup.ts` defines `globalThis.localStorage` as jsdom's, so tests work on any Node version without flags. |
+| Component test runs hung with no output and many worker processes. | `vi.mock("@/lib/api", () => import("@/test/api-mock"))`, and `api-mock` re-exported `ApiError` from `../lib/api`, which is the module being mocked. The factory waited on itself. | Moved `ApiError`/`errorMessage` to `src/lib/errors.ts`, which the mock imports directly. |
+| A card edit made in quick succession after another (details, then priority) was lost (found by Playwright). | `runMutation` was single-flight and returned `false` for a save requested while another was in flight, silently dropping it. | Saves now run through a promise queue in request order. Card dialog fields stay enabled while a save is pending; label controls remain disabled because they derive the new list from current state. A unit test covers the queue. |
+| Playwright never started its backend. | `playwright.config.ts` waited on `/api/hello`, which was removed in the 2026-12-08 cleanup. | Added `GET /api/health` and pointed the config at it. |
+| Ending dev servers with `pkill -f "port 8001"` killed the calling shell. | The pattern also matched the shell's own command line. | Stop servers by port (`fuser -k 8001/tcp`) or run them as tracked background tasks. |
+
+## Open Items
+
+| Issue | Evidence | Status |
+|---|---|---|
+| React warns "A component suspended inside an `act` scope, but the `act` call was not awaited" in one KanbanBoard test. | Bisecting the test showed the warning starts once the "add label + Enter" step runs inside the full board. The same step in an isolated `CardDetail` render produces no warning. All assertions pass. | Not yet root-caused; it appears to be a test-harness interaction rather than a behavior bug. |
+
 ## Tooling and Verification Limitations
 
 | Issue | Root cause / evidence | Mitigation or current status |
@@ -42,7 +59,7 @@ The AI provider requirement was initially ambiguous across project guidance. The
 
 For layout requests, specify where the element belongs relative to the header and main content, whether it should be full-width or sidebar-width, its approximate height/line count, and how it should adapt on smaller screens. Also mention where adjacent controls such as sign-out should live.
 
-## Known MVP Constraint
+## Resolved MVP Constraint
 
-Sign-in is a client-side demo gate, not server-side authentication. The backend must not treat a browser-supplied user ID as proof of identity. This is an explicit MVP limitation; secure multi-user use requires server-validated authentication and deriving the user identity from the authenticated request. See [the database and authentication notes](./DATABASE.md#authentication-boundary).
+Through Part 10, sign-in was a client-side demo gate and the API trusted the user ID in the URL. Part 11 replaced this with server-side sessions; see [the authentication notes](./DATABASE.md#authentication).
 
